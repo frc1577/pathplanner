@@ -83,7 +83,21 @@ class SaveService {
 
     if (headingItems.isNotEmpty) sb.writeln();
 
-    // 3. Export waypoints list
+    // 3. Export named Goals references from store (for backup/named goal selection)
+    final goalItems = NamedGoalsStore.namedGoals;
+    final goalNameToVar = <String, String>{};
+
+    for (final item in goalItems) {
+      final varName = uniqueVarName(item.name, fallback: 'namedGoal');
+      goalNameToVar[item.name] = varName;
+      sb.writeln(
+        'public static final String $varName = "${_escapeJavaString(item.name)}";',
+      );
+    }
+
+    if (goalItems.isNotEmpty) sb.writeln();
+
+    // 4. Export waypoints list
     sb.writeln(
       'static ArrayList<Waypoint> autoPath = new ArrayList<>(){{',
     );
@@ -245,7 +259,9 @@ class SaveService {
     for (final m in stringConstPattern.allMatches(input)) {
       final varName = m.group(1) ?? '';
       final literal = (m.group(2) ?? '').trim();
-      if (!varName.toLowerCase().contains('heading') &&
+      final lowerVar = varName.toLowerCase();
+      if (!lowerVar.contains('heading') &&
+          !lowerVar.contains('goal') &&
           literal.isNotEmpty &&
           seen.add(literal)) {
         results.add(NamedItem(name: literal));
@@ -267,6 +283,27 @@ class SaveService {
       final varName = m.group(1) ?? '';
       final literal = (m.group(2) ?? '').trim();
       if (varName.toLowerCase().contains('heading') &&
+          literal.isNotEmpty &&
+          seen.add(literal)) {
+        results.add(NamedItem(name: literal));
+      }
+    }
+
+    return results;
+  }
+
+  /// Parse named goals from Java String constants.
+  static List<NamedItem> importFromJavaNamedGoals(String input) {
+    final results = <NamedItem>[];
+    final seen = <String>{};
+
+    final stringConstPattern = RegExp(
+      r'public\s+static\s+final\s+String\s+([A-Za-z0-9_]+)\s*=\s*"([^"]*)"\s*;',
+    );
+    for (final m in stringConstPattern.allMatches(input)) {
+      final varName = m.group(1) ?? '';
+      final literal = (m.group(2) ?? '').trim();
+      if (varName.toLowerCase().contains('goal') &&
           literal.isNotEmpty &&
           seen.add(literal)) {
         results.add(NamedItem(name: literal));

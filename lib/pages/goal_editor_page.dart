@@ -441,7 +441,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     label: 'Backup Goal',
                     noneLabel: 'No Backup Goal',
                     currentValue: widget.goal.backUpGoal,
-                    options: GoalsStore.goals
+                    options: NamedGoalsStore.namedGoals
                         .map((g) => g.name)
                         .where((name) => name != widget.goal.name.trim())
                         .toList(),

@@ -54,6 +54,7 @@ class PrefsKeys {
   static const String headingStrats = 'headingStrats';
   static const String commands = 'commands';
   static const String triggers = 'triggers';
+  static const String goals = 'goals';
 }
 
 class Defaults {
