@@ -184,18 +184,18 @@ class HeadingStratsStore {
   }
 }
 
-class GoalsStore {
-  static List<NamedItem> _goals = [];
+class NamedGoalsStore {
+  static List<NamedItem> _namedGoals = [];
   static VoidCallback? _onChangedCallback;
 
-  static List<NamedItem> get goals => List.unmodifiable(_goals);
+  static List<NamedItem> get namedGoals => List.unmodifiable(_namedGoals);
 
   static void setOnChangedCallback(VoidCallback? callback) {
     _onChangedCallback = callback;
   }
 
-  static void setGoals(List<NamedItem> goals) {
-    _goals = List.of(goals);
+  static void setNamedGoals(List<NamedItem> namedGoals) {
+    _namedGoals = List.of(namedGoals);
     _onChangedCallback?.call();
   }
 
@@ -212,14 +212,14 @@ class GoalsStore {
         }
       }
 
-      _goals = parsed;
+      _namedGoals = parsed;
       return;
     }
 
-    _goals = [];
+    _namedGoals = [];
   }
 
   static List<Map<String, dynamic>> toJson() {
-    return [for (final item in _goals) item.toJson()];
+    return [for (final item in _namedGoals) item.toJson()];
   }
 }

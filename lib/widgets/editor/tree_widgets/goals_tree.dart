@@ -169,14 +169,6 @@ class _GoalsTreeState extends State<GoalsTree> {
       onChanged: (value) {
         setState(() {
           goal.name = value;
-          final trimmed = value.trim();
-          if (trimmed.isNotEmpty &&
-              !GoalsStore.goals.any((g) => g.name == trimmed)) {
-            GoalsStore.setGoals([
-              ...GoalsStore.goals,
-              NamedItem(name: trimmed),
-            ]);
-          }
         });
         widget.onPathChanged?.call();
       },
@@ -339,9 +331,7 @@ class _GoalsTreeState extends State<GoalsTree> {
     final currentGoalName = currentGoal.name.trim();
 
     final allAvailableGoalNames = <String>[
-      for (final g in GoalsStore.goals) g.name,
-      for (final g in widget.path.goals)
-        if (!identical(g, currentGoal)) g.name,
+      for (final g in NamedGoalsStore.namedGoals) g.name,
     ];
 
     for (final rawName in allAvailableGoalNames) {

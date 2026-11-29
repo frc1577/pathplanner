@@ -488,14 +488,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   void _setupStores() {
+    ControllerSettingsStore.setOnChangedCallback(_onProjectSettingsChanged);
     CommandsStore.setOnChangedCallback(_onProjectSettingsChanged);
     TriggersStore.setOnChangedCallback(_onProjectSettingsChanged);
     HeadingStratsStore.setOnChangedCallback(_onProjectSettingsChanged);
+    NamedGoalsStore.setOnChangedCallback(_onProjectSettingsChanged);
   }
 
   void _onProjectSettingsChanged() {
     ProjectPage.settingsUpdated = true;
-    _saveProjectSettingsToFile(_projectDir!);
+    if (_projectDir != null) {
+      _saveProjectSettingsToFile(_projectDir!);
+    }
 
     bool useSim = widget.prefs.getBool(PrefsKeys.telemetryUseSim) ??
         Defaults.telemetryUseSim;
@@ -592,6 +596,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     HeadingStratsStore.loadFromJson(json[PrefsKeys.headingStrats]);
     CommandsStore.loadFromJson(json[PrefsKeys.commands]);
     TriggersStore.loadFromJson(json[PrefsKeys.triggers]);
+    NamedGoalsStore.loadFromJson(json['goals']);
   }
 
   void _setPrefDoubleFromJSON(
@@ -688,6 +693,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       PrefsKeys.headingStrats: HeadingStratsStore.toJson(),
       PrefsKeys.commands: CommandsStore.toJson(),
       PrefsKeys.triggers: TriggersStore.toJson(),
+      PrefsKeys.goals: NamedGoalsStore.toJson(),
     };
 
     settingsFile.writeAsString(encoder.convert(settings)).then((_) {
