@@ -9,7 +9,7 @@ import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/widgets/renamable_title.dart';
 
-// 1x1 transparent PNG bytes so Image.asset('images/choreo.png') loads cleanly in tests.
+// 1x1 transparent PNG bytes so asset images load cleanly in widget tests.
 final Uint8List _transparentPng = Uint8List.fromList(<int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
   0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
@@ -32,7 +32,7 @@ class _TestAssetBundle extends CachingAssetBundle {
     if (key == 'AssetManifest.json') {
       return ByteData.view(Uint8List.fromList('{} '.codeUnits).buffer);
     }
-    if (key == 'images/choreo.png') {
+    if (key == 'images/choreo.png' || key == 'images/field26.png') {
       return ByteData.view(pngBytes.buffer);
     }
     throw FlutterError('Asset not found in test bundle: $key');

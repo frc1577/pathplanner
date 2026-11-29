@@ -13,21 +13,36 @@ import '../../test_helpers.dart';
 void main() {
   late Directory tempDir;
 
-  setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('management_dialog_test_');
+  setUp(() {
+    tempDir = Directory.systemTemp.createTempSync('management_dialog_test_');
   });
 
-  tearDown(() async {
+  tearDown(() {
     Waypoint.linked.clear();
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      try {
+        tempDir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Ignore transient Windows file lock during test cleanup.
+      }
     }
   });
 
   File settingsFile() => File(p.join(tempDir.path, 'settings.json'));
 
-  Future<void> writeSettings(Map<String, dynamic> data) async {
-    await settingsFile().writeAsString(jsonEncode(data));
+  void writeSettings(Map<String, dynamic> data) {
+    settingsFile().writeAsStringSync(jsonEncode(data));
+  }
+
+  Future<void> pumpFrames(
+    WidgetTester tester, {
+    int count = 5,
+    Duration step = const Duration(milliseconds: 100),
+  }) async {
+    await tester.pump();
+    for (int i = 0; i < count; i++) {
+      await tester.pump(step);
+    }
   }
 
   Widget buildDialog({
@@ -72,9 +87,13 @@ void main() {
     Waypoint.linked['link2'] = const Pose2d(Translation2d(0, 0), Rotation2d());
 
     await widgetTester.pumpWidget(buildDialog());
+    await pumpFrames(widgetTester);
 
     expect(find.text('link1'), findsOneWidget);
     expect(find.text('link2'), findsOneWidget);
+
+    await widgetTester.pumpWidget(const SizedBox.shrink());
+    await pumpFrames(widgetTester);
   });
 
   testWidgets('remove linked waypoint', (widgetTester) async {
@@ -88,6 +107,7 @@ void main() {
     await widgetTester.pumpWidget(
       buildDialog(onLinkedDeleted: (name) => deletedName = name),
     );
+    await pumpFrames(widgetTester);
 
     final linkTile = find.widgetWithText(ListTile, 'link1');
     expect(linkTile, findsOneWidget);
@@ -99,12 +119,15 @@ void main() {
     expect(removeBtn, findsOneWidget);
 
     await widgetTester.tap(removeBtn);
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     await widgetTester.tap(find.text('Confirm'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     expect(deletedName, 'link1');
+
+    await widgetTester.pumpWidget(const SizedBox.shrink());
+    await pumpFrames(widgetTester);
   });
 
   testWidgets('rename linked waypoint', (widgetTester) async {
@@ -124,6 +147,7 @@ void main() {
         },
       ),
     );
+    await pumpFrames(widgetTester);
 
     final linkTile = find.widgetWithText(ListTile, 'link1');
     expect(linkTile, findsOneWidget);
@@ -135,16 +159,19 @@ void main() {
     expect(renameBtn, findsOneWidget);
 
     await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     await widgetTester.enterText(find.byType(TextField), 'link1renamed');
     await widgetTester.pump();
 
     await widgetTester.tap(find.text('Confirm'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     expect(oldName, 'link1');
     expect(newName, 'link1renamed');
+
+    await widgetTester.pumpWidget(const SizedBox.shrink());
+    await pumpFrames(widgetTester);
   });
 
   testWidgets('rename linked waypoint duplicate shows snackbar and skips callback',
@@ -160,13 +187,14 @@ void main() {
     await widgetTester.pumpWidget(
       buildDialog(onLinkedRenamed: (_, __) => renamed = true),
     );
+    await pumpFrames(widgetTester);
 
     final renameBtn = find.descendant(
       of: find.widgetWithText(ListTile, 'link1'),
       matching: find.byTooltip('Rename linked waypoint'),
     );
     await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     await widgetTester.enterText(find.byType(TextField), 'link2');
     await widgetTester.pump();
@@ -179,6 +207,9 @@ void main() {
       find.text('A linked waypoint with that name already exists'),
       findsOneWidget,
     );
+
+    await widgetTester.pumpWidget(const SizedBox.shrink());
+    await pumpFrames(widgetTester);
   });
 
   testWidgets('rename linked waypoint no change skips callback',
@@ -193,21 +224,25 @@ void main() {
     await widgetTester.pumpWidget(
       buildDialog(onLinkedRenamed: (_, __) => renamed = true),
     );
+    await pumpFrames(widgetTester);
 
     final renameBtn = find.descendant(
       of: find.widgetWithText(ListTile, 'link1'),
       matching: find.byTooltip('Rename linked waypoint'),
     );
     await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     await widgetTester.enterText(find.byType(TextField), 'link1');
     await widgetTester.pump();
 
     await widgetTester.tap(find.text('Confirm'));
-    await widgetTester.pumpAndSettle();
+    await widgetTester.pump();
 
     expect(renamed, isFalse);
+
+    await widgetTester.pumpWidget(const SizedBox.shrink());
+    await pumpFrames(widgetTester);
   });
 
   testWidgets('loads, adds, renames, and removes entries in named tabs',
@@ -215,7 +250,7 @@ void main() {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
-    await writeSettings({
+    writeSettings({
       'controllerSettings': ['pidDefault'],
       'headingStrats': ['faceTarget'],
       'commands': ['intakeOn'],
@@ -237,54 +272,54 @@ void main() {
         onSettingsChanged: () => settingsChangedCount++,
       ),
     );
+    await pumpFrames(widgetTester);
 
-    // Switch to Commands tab
     await widgetTester.tap(find.text('Commands'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
     expect(find.widgetWithText(ListTile, 'intakeOn'), findsOneWidget);
 
-    // Add a new command
     await widgetTester.tap(find.text('Add Command'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
     await widgetTester.enterText(find.byType(TextField), 'shooterSpin');
     await widgetTester.tap(find.text('Add'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     expect(find.widgetWithText(ListTile, 'shooterSpin'), findsOneWidget);
     expect(settingsChangedCount, 1);
 
-    // Rename command
     final renameBtn = find.descendant(
       of: find.widgetWithText(ListTile, 'intakeOn'),
       matching: find.byTooltip('Rename Command'),
     );
     await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
     await widgetTester.enterText(find.byType(TextField), 'intakeStart');
     await widgetTester.tap(find.text('Confirm'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     expect(renamedFrom, 'intakeOn');
     expect(renamedTo, 'intakeStart');
     expect(find.widgetWithText(ListTile, 'intakeStart'), findsOneWidget);
     expect(settingsChangedCount, 2);
 
-    // Remove command
     final removeBtn = find.descendant(
       of: find.widgetWithText(ListTile, 'intakeStart'),
       matching: find.byTooltip('Remove Command'),
     );
     await widgetTester.tap(removeBtn);
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
     await widgetTester.tap(find.text('Confirm'));
-    await widgetTester.pumpAndSettle();
+    await pumpFrames(widgetTester);
 
     expect(deletedEntry, 'intakeStart');
     expect(find.widgetWithText(ListTile, 'intakeStart'), findsNothing);
     expect(settingsChangedCount, 3);
 
     final savedJson =
-        jsonDecode(await settingsFile().readAsString()) as Map<String, dynamic>;
+        jsonDecode(settingsFile().readAsStringSync()) as Map<String, dynamic>;
     expect(savedJson['commands'], ['shooterSpin']);
+
+    await widgetTester.pumpWidget(const SizedBox.shrink());
+    await pumpFrames(widgetTester);
   });
 }
