@@ -1,6 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pathplanner/pages/project/project_page.dart';
+import 'package:path/path.dart' as p;
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/dialogs/management_dialog.dart';
@@ -8,305 +11,144 @@ import 'package:pathplanner/widgets/dialogs/management_dialog.dart';
 import '../../test_helpers.dart';
 
 void main() {
-  tearDown(() {
-    ProjectPage.events.clear();
+  late Directory tempDir;
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('management_dialog_test_');
   });
 
-  testWidgets('shows events', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+  tearDown(() async {
+    Waypoint.linked.clear();
+    if (tempDir.existsSync()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
 
-    ProjectPage.events.add('test1');
-    ProjectPage.events.add('test2');
+  File settingsFile() => File(p.join(tempDir.path, 'settings.json'));
 
-    await widgetTester.pumpWidget(MaterialApp(
+  Future<void> writeSettings(Map<String, dynamic> data) async {
+    await settingsFile().writeAsString(jsonEncode(data));
+  }
+
+  Widget buildDialog({
+    String? projectDir,
+    Function(String, String)? onLinkedRenamed,
+    Function(String)? onLinkedDeleted,
+    Function(String, String)? onControllerSettingRenamed,
+    Function(String)? onControllerSettingDeleted,
+    Function(String, String)? onHeadingStratRenamed,
+    Function(String)? onHeadingStratDeleted,
+    Function(String, String)? onCommandRenamed,
+    Function(String)? onCommandDeleted,
+    Function(String, String)? onTriggerRenamed,
+    Function(String)? onTriggerDeleted,
+    VoidCallback? onSettingsChanged,
+  }) {
+    return MaterialApp(
       home: Scaffold(
         body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {},
+          projectDir: projectDir ?? tempDir.path,
+          onLinkedRenamed: onLinkedRenamed ?? (_, __) {},
+          onLinkedDeleted: onLinkedDeleted ?? (_) {},
+          onControllerSettingRenamed: onControllerSettingRenamed,
+          onControllerSettingDeleted: onControllerSettingDeleted,
+          onHeadingStratRenamed: onHeadingStratRenamed,
+          onHeadingStratDeleted: onHeadingStratDeleted,
+          onCommandRenamed: onCommandRenamed,
+          onCommandDeleted: onCommandDeleted,
+          onTriggerRenamed: onTriggerRenamed,
+          onTriggerDeleted: onTriggerDeleted,
+          onSettingsChanged: onSettingsChanged,
         ),
       ),
-    ));
+    );
+  }
 
-    expect(find.text('test1'), findsOneWidget);
-    expect(find.text('test2'), findsOneWidget);
-  });
-
-  testWidgets('shows linked waypoints', (widgetTester) async {
+  testWidgets('shows linked waypoints on initial tab', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
     Waypoint.linked['link2'] = const Pose2d(Translation2d(0, 0), Rotation2d());
 
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    await widgetTester.tap(find.text('Manage Linked Waypoints'));
-    await widgetTester.pumpAndSettle();
+    await widgetTester.pumpWidget(buildDialog());
 
     expect(find.text('link1'), findsOneWidget);
     expect(find.text('link2'), findsOneWidget);
   });
 
-  testWidgets('remove event', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    ProjectPage.events.add('test1');
-
-    bool removed = false;
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {
-            removed = true;
-          },
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    final cmdTile = find.widgetWithText(ListTile, 'test1');
-
-    expect(cmdTile, findsOneWidget);
-
-    final removeBtn =
-        find.descendant(of: cmdTile, matching: find.byTooltip('Remove event'));
-
-    expect(removeBtn, findsOneWidget);
-
-    await widgetTester.tap(removeBtn);
-    await widgetTester.pumpAndSettle();
-
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
-    await widgetTester.pumpAndSettle();
-
-    expect(removed, true);
-    expect(ProjectPage.events.contains('test1'), false);
-  });
-
-  testWidgets('remove linked', (widgetTester) async {
+  testWidgets('remove linked waypoint', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
 
-    bool removed = false;
+    String? deletedName;
 
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {
-            removed = true;
-          },
-        ),
-      ),
-    ));
-
-    await widgetTester.tap(find.text('Manage Linked Waypoints'));
-    await widgetTester.pumpAndSettle();
+    await widgetTester.pumpWidget(
+      buildDialog(onLinkedDeleted: (name) => deletedName = name),
+    );
 
     final linkTile = find.widgetWithText(ListTile, 'link1');
-
     expect(linkTile, findsOneWidget);
 
     final removeBtn = find.descendant(
-        of: linkTile, matching: find.byTooltip('Remove linked waypoint'));
-
+      of: linkTile,
+      matching: find.byTooltip('Remove linked waypoint'),
+    );
     expect(removeBtn, findsOneWidget);
 
     await widgetTester.tap(removeBtn);
     await widgetTester.pumpAndSettle();
 
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
+    await widgetTester.tap(find.text('Confirm'));
     await widgetTester.pumpAndSettle();
 
-    expect(removed, true);
+    expect(deletedName, 'link1');
   });
 
-  testWidgets('rename event', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    ProjectPage.events.add('test1');
-
-    bool renamed = false;
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {
-            renamed = true;
-          },
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    final cmdTile = find.widgetWithText(ListTile, 'test1');
-
-    expect(cmdTile, findsOneWidget);
-
-    final renameBtn =
-        find.descendant(of: cmdTile, matching: find.byTooltip('Rename event'));
-
-    expect(renameBtn, findsOneWidget);
-
-    await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
-
-    final textField = find.byType(TextField);
-
-    expect(textField, findsOneWidget);
-
-    await widgetTester.enterText(textField, 'test1renamed');
-    await widgetTester.pump();
-
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
-    await widgetTester.pumpAndSettle();
-
-    expect(renamed, true);
-    expect(ProjectPage.events.contains('test1'), false);
-    expect(ProjectPage.events.contains('test1renamed'), true);
-  });
-
-  testWidgets('rename linked', (widgetTester) async {
+  testWidgets('rename linked waypoint', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
 
-    bool renamed = false;
+    String? oldName;
+    String? newName;
 
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {
-            renamed = true;
-          },
-          onLinkedDeleted: (p0) {},
-        ),
+    await widgetTester.pumpWidget(
+      buildDialog(
+        onLinkedRenamed: (from, to) {
+          oldName = from;
+          newName = to;
+        },
       ),
-    ));
-
-    await widgetTester.tap(find.text('Manage Linked Waypoints'));
-    await widgetTester.pumpAndSettle();
+    );
 
     final linkTile = find.widgetWithText(ListTile, 'link1');
-
     expect(linkTile, findsOneWidget);
 
     final renameBtn = find.descendant(
-        of: linkTile, matching: find.byTooltip('Rename linked waypoint'));
-
+      of: linkTile,
+      matching: find.byTooltip('Rename linked waypoint'),
+    );
     expect(renameBtn, findsOneWidget);
 
     await widgetTester.tap(renameBtn);
     await widgetTester.pumpAndSettle();
 
-    final textField = find.byType(TextField);
-
-    expect(textField, findsOneWidget);
-
-    await widgetTester.enterText(textField, 'link1renamed');
+    await widgetTester.enterText(find.byType(TextField), 'link1renamed');
     await widgetTester.pump();
 
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
+    await widgetTester.tap(find.text('Confirm'));
     await widgetTester.pumpAndSettle();
 
-    expect(renamed, true);
+    expect(oldName, 'link1');
+    expect(newName, 'link1renamed');
   });
 
-  testWidgets('rename event invalid', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    ProjectPage.events.add('test1');
-    ProjectPage.events.add('test2');
-
-    bool renamed = false;
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {
-            renamed = true;
-          },
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    final cmdTile = find.widgetWithText(ListTile, 'test1');
-
-    expect(cmdTile, findsOneWidget);
-
-    final renameBtn =
-        find.descendant(of: cmdTile, matching: find.byTooltip('Rename event'));
-
-    expect(renameBtn, findsOneWidget);
-
-    await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
-
-    final textField = find.byType(TextField);
-
-    expect(textField, findsOneWidget);
-
-    await widgetTester.enterText(textField, 'test2');
-    await widgetTester.pump();
-
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
-    await widgetTester.pumpAndSettle();
-
-    expect(renamed, false);
-    expect(ProjectPage.events.contains('test1'), true);
-  });
-
-  testWidgets('rename linked invalid', (widgetTester) async {
+  testWidgets('rename linked waypoint duplicate shows snackbar and skips callback',
+      (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
@@ -315,103 +157,32 @@ void main() {
 
     bool renamed = false;
 
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {
-            renamed = true;
-          },
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    await widgetTester.tap(find.text('Manage Linked Waypoints'));
-    await widgetTester.pumpAndSettle();
-
-    final linkTile = find.widgetWithText(ListTile, 'link1');
-
-    expect(linkTile, findsOneWidget);
+    await widgetTester.pumpWidget(
+      buildDialog(onLinkedRenamed: (_, __) => renamed = true),
+    );
 
     final renameBtn = find.descendant(
-        of: linkTile, matching: find.byTooltip('Rename linked waypoint'));
-
-    expect(renameBtn, findsOneWidget);
-
+      of: find.widgetWithText(ListTile, 'link1'),
+      matching: find.byTooltip('Rename linked waypoint'),
+    );
     await widgetTester.tap(renameBtn);
     await widgetTester.pumpAndSettle();
 
-    final textField = find.byType(TextField);
-
-    expect(textField, findsOneWidget);
-
-    await widgetTester.enterText(textField, 'link2');
+    await widgetTester.enterText(find.byType(TextField), 'link2');
     await widgetTester.pump();
 
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
-    await widgetTester.pumpAndSettle();
-
-    expect(renamed, false);
-  });
-
-  testWidgets('rename event no change', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    ProjectPage.events.add('test1');
-
-    bool renamed = false;
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {
-            renamed = true;
-          },
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {},
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    final cmdTile = find.widgetWithText(ListTile, 'test1');
-
-    expect(cmdTile, findsOneWidget);
-
-    final renameBtn =
-        find.descendant(of: cmdTile, matching: find.byTooltip('Rename event'));
-
-    expect(renameBtn, findsOneWidget);
-
-    await widgetTester.tap(renameBtn);
-    await widgetTester.pumpAndSettle();
-
-    final textField = find.byType(TextField);
-
-    expect(textField, findsOneWidget);
-
-    await widgetTester.enterText(textField, 'test1');
+    await widgetTester.tap(find.text('Confirm'));
     await widgetTester.pump();
 
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
-    await widgetTester.pumpAndSettle();
-
-    expect(renamed, false);
-    expect(ProjectPage.events.contains('test1'), true);
+    expect(renamed, isFalse);
+    expect(
+      find.text('A linked waypoint with that name already exists'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('rename linked no change', (widgetTester) async {
+  testWidgets('rename linked waypoint no change skips callback',
+      (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
@@ -419,48 +190,101 @@ void main() {
 
     bool renamed = false;
 
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ManagementDialog(
-          onEventRenamed: (p0, p1) {},
-          onEventDeleted: (p0) {},
-          onLinkedRenamed: (p0, p1) {
-            renamed = true;
-          },
-          onLinkedDeleted: (p0) {},
-        ),
-      ),
-    ));
-
-    await widgetTester.tap(find.text('Manage Linked Waypoints'));
-    await widgetTester.pumpAndSettle();
-
-    final linkTile = find.widgetWithText(ListTile, 'link1');
-
-    expect(linkTile, findsOneWidget);
+    await widgetTester.pumpWidget(
+      buildDialog(onLinkedRenamed: (_, __) => renamed = true),
+    );
 
     final renameBtn = find.descendant(
-        of: linkTile, matching: find.byTooltip('Rename linked waypoint'));
-
-    expect(renameBtn, findsOneWidget);
-
+      of: find.widgetWithText(ListTile, 'link1'),
+      matching: find.byTooltip('Rename linked waypoint'),
+    );
     await widgetTester.tap(renameBtn);
     await widgetTester.pumpAndSettle();
 
-    final textField = find.byType(TextField);
-
-    expect(textField, findsOneWidget);
-
-    await widgetTester.enterText(textField, 'link1');
+    await widgetTester.enterText(find.byType(TextField), 'link1');
     await widgetTester.pump();
 
-    final confirmBtn = find.text('Confirm');
-
-    expect(confirmBtn, findsOneWidget);
-
-    await widgetTester.tap(confirmBtn);
+    await widgetTester.tap(find.text('Confirm'));
     await widgetTester.pumpAndSettle();
 
-    expect(renamed, false);
+    expect(renamed, isFalse);
+  });
+
+  testWidgets('loads, adds, renames, and removes entries in named tabs',
+      (widgetTester) async {
+    FlutterError.onError = ignoreOverflowErrors;
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    await writeSettings({
+      'controllerSettings': ['pidDefault'],
+      'headingStrats': ['faceTarget'],
+      'commands': ['intakeOn'],
+      'triggers': ['hasPiece'],
+    });
+
+    String? renamedFrom;
+    String? renamedTo;
+    String? deletedEntry;
+    int settingsChangedCount = 0;
+
+    await widgetTester.pumpWidget(
+      buildDialog(
+        onCommandRenamed: (from, to) {
+          renamedFrom = from;
+          renamedTo = to;
+        },
+        onCommandDeleted: (name) => deletedEntry = name,
+        onSettingsChanged: () => settingsChangedCount++,
+      ),
+    );
+
+    // Switch to Commands tab
+    await widgetTester.tap(find.text('Commands'));
+    await widgetTester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'intakeOn'), findsOneWidget);
+
+    // Add a new command
+    await widgetTester.tap(find.text('Add Command'));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.enterText(find.byType(TextField), 'shooterSpin');
+    await widgetTester.tap(find.text('Add'));
+    await widgetTester.pumpAndSettle();
+
+    expect(find.widgetWithText(ListTile, 'shooterSpin'), findsOneWidget);
+    expect(settingsChangedCount, 1);
+
+    // Rename command
+    final renameBtn = find.descendant(
+      of: find.widgetWithText(ListTile, 'intakeOn'),
+      matching: find.byTooltip('Rename Command'),
+    );
+    await widgetTester.tap(renameBtn);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.enterText(find.byType(TextField), 'intakeStart');
+    await widgetTester.tap(find.text('Confirm'));
+    await widgetTester.pumpAndSettle();
+
+    expect(renamedFrom, 'intakeOn');
+    expect(renamedTo, 'intakeStart');
+    expect(find.widgetWithText(ListTile, 'intakeStart'), findsOneWidget);
+    expect(settingsChangedCount, 2);
+
+    // Remove command
+    final removeBtn = find.descendant(
+      of: find.widgetWithText(ListTile, 'intakeStart'),
+      matching: find.byTooltip('Remove Command'),
+    );
+    await widgetTester.tap(removeBtn);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.text('Confirm'));
+    await widgetTester.pumpAndSettle();
+
+    expect(deletedEntry, 'intakeStart');
+    expect(find.widgetWithText(ListTile, 'intakeStart'), findsNothing);
+    expect(settingsChangedCount, 3);
+
+    final savedJson =
+        jsonDecode(await settingsFile().readAsString()) as Map<String, dynamic>;
+    expect(savedJson['commands'], ['shooterSpin']);
   });
 }
