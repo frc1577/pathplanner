@@ -1,45 +1,103 @@
-import 'package:file/memory.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
-import 'package:pathplanner/path/pathplanner_path.dart';
+import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/widgets/renamable_title.dart';
 
+// 1x1 transparent PNG bytes so Image.asset('images/choreo.png') loads cleanly in tests.
+final Uint8List _transparentPng = Uint8List.fromList(<int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
+
+class _TestAssetBundle extends CachingAssetBundle {
+  final Uint8List pngBytes;
+
+  _TestAssetBundle(this.pngBytes);
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage(<Object?, Object?>{})!;
+    }
+    if (key == 'AssetManifest.json') {
+      return ByteData.view(Uint8List.fromList('{} '.codeUnits).buffer);
+    }
+    if (key == 'images/choreo.png') {
+      return ByteData.view(pngBytes.buffer);
+    }
+    throw FlutterError('Asset not found in test bundle: $key');
+  }
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) async {
+    if (key == 'AssetManifest.json') return '{}';
+    return super.loadString(key, cache: cache);
+  }
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late bool opened;
   late bool duplicated;
   late bool deleted;
   String? name;
+  late List<List<Translation2d>> samplePaths;
 
   setUp(() {
     opened = false;
     duplicated = false;
     deleted = false;
     name = null;
+    samplePaths = [
+      [
+        Translation2d(1.0, 2.0),
+        Translation2d(3.0, 4.0),
+      ],
+    ];
   });
 
-  testWidgets('hover/open', (widgetTester) async {
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectItemCard(
-          name: 'test',
-          fieldImage: FieldImage.defaultField,
-          paths: [
-            PathPlannerPath.defaultPath(
-              pathDir: '/paths',
-              fs: MemoryFileSystem(),
-            ).pathPositions,
-          ],
-          onOpened: () => opened = true,
-          onDuplicated: () => duplicated = true,
-          onDeleted: () => deleted = true,
-          onRenamed: (value) => name = value,
-          choreoItem: true,
+  Widget buildCard({
+    String? warningMessage,
+    bool choreoItem = false,
+  }) {
+    return DefaultAssetBundle(
+      bundle: _TestAssetBundle(_transparentPng),
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 240,
+            child: ProjectItemCard(
+              name: 'test',
+              fieldImage: FieldImage.defaultField,
+              paths: samplePaths,
+              onOpened: () => opened = true,
+              onDuplicated: () => duplicated = true,
+              onDeleted: () => deleted = true,
+              onRenamed: (value) => name = value,
+              warningMessage: warningMessage,
+              choreoItem: choreoItem,
+            ),
+          ),
         ),
       ),
-    ));
+    );
+  }
+
+  testWidgets('hover/open', (widgetTester) async {
+    await widgetTester.pumpWidget(buildCard(choreoItem: true));
+    await widgetTester.pumpAndSettle();
 
     final gesture =
         await widgetTester.createGesture(kind: PointerDeviceKind.mouse);
@@ -53,36 +111,22 @@ void main() {
     await widgetTester.pumpAndSettle();
 
     await widgetTester.tap(find.byType(ProjectItemCard));
-    await widgetTester.pump();
+    await widgetTester.pumpAndSettle();
 
     expect(opened, true);
   });
 
   testWidgets('title', (widgetTester) async {
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectItemCard(
-          name: 'test',
-          fieldImage: FieldImage.defaultField,
-          paths: [
-            PathPlannerPath.defaultPath(
-              pathDir: '/paths',
-              fs: MemoryFileSystem(),
-            ).pathPositions,
-          ],
-          onOpened: () => opened = true,
-          onDuplicated: () => duplicated = true,
-          onDeleted: () => deleted = true,
-          onRenamed: (value) => name = value,
-        ),
-      ),
-    ));
+    await widgetTester.pumpWidget(buildCard());
+    await widgetTester.pumpAndSettle();
 
     final nameField = find.byType(RenamableTitle);
 
     expect(nameField, findsOneWidget);
-    expect(find.descendant(of: nameField, matching: find.text('test')),
-        findsOneWidget);
+    expect(
+      find.descendant(of: nameField, matching: find.text('test')),
+      findsOneWidget,
+    );
 
     await widgetTester.enterText(nameField, 'renamed');
     await widgetTester.testTextInput.receiveAction(TextInputAction.done);
@@ -92,24 +136,8 @@ void main() {
   });
 
   testWidgets('duplicate', (widgetTester) async {
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectItemCard(
-          name: 'test',
-          fieldImage: FieldImage.defaultField,
-          paths: [
-            PathPlannerPath.defaultPath(
-              pathDir: '/paths',
-              fs: MemoryFileSystem(),
-            ).pathPositions,
-          ],
-          onOpened: () => opened = true,
-          onDuplicated: () => duplicated = true,
-          onDeleted: () => deleted = true,
-          onRenamed: (value) => name = value,
-        ),
-      ),
-    ));
+    await widgetTester.pumpWidget(buildCard());
+    await widgetTester.pumpAndSettle();
 
     final popup = find.byType(PopupMenuButton<String>);
 
@@ -127,24 +155,8 @@ void main() {
   });
 
   testWidgets('delete cancel', (widgetTester) async {
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectItemCard(
-          name: 'test',
-          fieldImage: FieldImage.defaultField,
-          paths: [
-            PathPlannerPath.defaultPath(
-              pathDir: '/paths',
-              fs: MemoryFileSystem(),
-            ).pathPositions,
-          ],
-          onOpened: () => opened = true,
-          onDuplicated: () => duplicated = true,
-          onDeleted: () => deleted = true,
-          onRenamed: (value) => name = value,
-        ),
-      ),
-    ));
+    await widgetTester.pumpWidget(buildCard());
+    await widgetTester.pumpAndSettle();
 
     final popup = find.byType(PopupMenuButton<String>);
 
@@ -168,24 +180,8 @@ void main() {
   });
 
   testWidgets('delete confirm', (widgetTester) async {
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectItemCard(
-          name: 'test',
-          fieldImage: FieldImage.defaultField,
-          paths: [
-            PathPlannerPath.defaultPath(
-              pathDir: '/paths',
-              fs: MemoryFileSystem(),
-            ).pathPositions,
-          ],
-          onOpened: () => opened = true,
-          onDuplicated: () => duplicated = true,
-          onDeleted: () => deleted = true,
-          onRenamed: (value) => name = value,
-        ),
-      ),
-    ));
+    await widgetTester.pumpWidget(buildCard());
+    await widgetTester.pumpAndSettle();
 
     final popup = find.byType(PopupMenuButton<String>);
 
@@ -209,25 +205,8 @@ void main() {
   });
 
   testWidgets('shows warning icon', (widgetTester) async {
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectItemCard(
-          name: 'test',
-          fieldImage: FieldImage.defaultField,
-          paths: [
-            PathPlannerPath.defaultPath(
-              pathDir: '/paths',
-              fs: MemoryFileSystem(),
-            ).pathPositions,
-          ],
-          onOpened: () => opened = true,
-          onDuplicated: () => duplicated = true,
-          onDeleted: () => deleted = true,
-          onRenamed: (value) => name = value,
-          warningMessage: 'test warning',
-        ),
-      ),
-    ));
+    await widgetTester.pumpWidget(buildCard(warningMessage: 'test warning'));
+    await widgetTester.pumpAndSettle();
 
     final warningIcon = find.byTooltip('test warning');
 
