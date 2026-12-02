@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -6,25 +6,33 @@ void ignoreOverflowErrors(
   FlutterErrorDetails details, {
   bool forceReport = false,
 }) {
-  bool ifIsOverflowError = false;
-  bool isUnableToLoadAsset = false;
+  bool isIgnoredError = false;
 
-  // Detect overflow error.
-  var exception = details.exception;
+  final exception = details.exception;
+  final errorMessage = details.exceptionAsString();
+  final isOverflowError =
+      errorMessage.startsWith('A RenderFlex overflowed by') ||
+          (exception is FlutterError &&
+              exception.diagnostics.any(
+                (diagnostic) => diagnostic.value.toString().startsWith(
+                      'A RenderFlex overflowed by',
+                    ),
+              ));
+  final isUnableToLoadAsset = errorMessage.startsWith('Unable to load asset') ||
+      (exception is FlutterError &&
+          exception.diagnostics.any(
+            (diagnostic) => diagnostic.value.toString().startsWith(
+                  'Unable to load asset',
+                ),
+          ));
   if (exception is FlutterError) {
-    ifIsOverflowError = !exception.diagnostics.any(
-      (e) => e.value.toString().startsWith('A RenderFlex overflowed by'),
-    );
-    isUnableToLoadAsset = !exception.diagnostics.any(
-      (e) => e.value.toString().startsWith('Unable to load asset'),
-    );
+    isIgnoredError = isOverflowError || isUnableToLoadAsset;
   }
 
-  // Ignore if is overflow error.
-  if (ifIsOverflowError || isUnableToLoadAsset) {
-    return;
-  } else {
-    FlutterError.dumpErrorToConsole(details, forceReport: forceReport);
-    exit(1);
+  if (!isIgnoredError) {
+    Zone.current.handleUncaughtError(
+      details.exception,
+      details.stack ?? StackTrace.current,
+    );
   }
 }

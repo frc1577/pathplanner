@@ -20,8 +20,6 @@ import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:undo/undo.dart';
 
-import '../../test_helpers.dart';
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -65,6 +63,22 @@ void main() {
     );
   }
 
+  Finder _folderTarget(String label) => find
+      .ancestor(
+        of: find.text(label),
+        matching: find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString().startsWith('DragTarget<'),
+        ),
+      )
+      .first;
+
+  Finder _folderIcon(String label, {required bool root}) => find.descendant(
+        of: _folderTarget(label),
+        matching: find.byIcon(
+          root ? Icons.drive_file_move_rtl_outlined : Icons.folder_outlined,
+        ),
+      );
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({
       PrefsKeys.projectLeftWeight: 0.5,
@@ -73,9 +87,8 @@ void main() {
     });
     prefs = await SharedPreferences.getInstance();
     fs = MemoryFileSystem(
-      style: Platform.isWindows
-          ? FileSystemStyle.windows
-          : FileSystemStyle.posix,
+      style:
+          Platform.isWindows ? FileSystemStyle.windows : FileSystemStyle.posix,
     );
     Waypoint.linked.clear();
   });
@@ -112,9 +125,7 @@ void main() {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await fs.directory(join(deployPath, 'goals')).create(recursive: true);
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
 
     final goal1 = Goal(
       name: 'goal1',
@@ -154,9 +165,7 @@ void main() {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await fs.directory(join(deployPath, 'goals')).create(recursive: true);
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
 
     final goal1 = Goal(
       name: 'goal1',
@@ -278,9 +287,7 @@ void main() {
   testWidgets('duplicate goal picker', (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [
@@ -326,7 +333,7 @@ void main() {
     );
   });
 
-testWidgets('delete goal', (widgetTester) async {
+  testWidgets('delete goal', (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
@@ -360,9 +367,7 @@ testWidgets('delete goal', (widgetTester) async {
   testWidgets('delete goal picker', (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [],
@@ -452,9 +457,7 @@ testWidgets('delete goal', (widgetTester) async {
       (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [],
@@ -506,9 +509,8 @@ testWidgets('delete goal', (widgetTester) async {
     );
   });
 
-testWidgets('open goal editor, rename in appbar, and return',
+  testWidgets('open goal editor, rename in appbar, and return',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1600, 900));
 
     await fs.directory(join(deployPath, 'goals')).create(recursive: true);
@@ -554,12 +556,9 @@ testWidgets('open goal editor, rename in appbar, and return',
 
   testWidgets('open goal picker editor, rename in appbar, and return',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1600, 900));
 
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [],
@@ -599,11 +598,9 @@ testWidgets('open goal editor, rename in appbar, and return',
     expect(find.byType(GoalPickerEditorPage), findsNothing);
     expect(find.text('picker2'), findsOneWidget);
   });
-  
+
   testWidgets('resize columns updates left weight preference',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
@@ -635,62 +632,53 @@ testWidgets('open goal editor, rename in appbar, and return',
   });
 
   testWidgets('shows goal and goal picker folders', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
     await widgetTester.pumpAndSettle();
 
-    expect(find.widgetWithText(DragTarget<Goal>, 'p'), findsOneWidget);
-    expect(find.widgetWithText(DragTarget<GoalPicker>, 'a'), findsOneWidget);
+    expect(find.text('p'), findsOneWidget);
+    expect(find.text('a'), findsOneWidget);
   });
 
   testWidgets('open and return from goal folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'p'));
-    await widgetTester.pump();
-    expect(find.widgetWithText(DragTarget<Goal>, 'p'), findsNothing);
-    expect(find.widgetWithText(DragTarget<Goal>, 'Root Folder'), findsOneWidget);
+    await widgetTester.tap(_folderIcon('p', root: false));
+    await widgetTester.pumpAndSettle();
+    expect(find.text('p'), findsNothing);
+    expect(find.text('Root Folder'), findsOneWidget);
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'Root Folder'));
-    await widgetTester.pump();
-    expect(find.widgetWithText(DragTarget<Goal>, 'p'), findsOneWidget);
-    expect(find.widgetWithText(DragTarget<Goal>, 'Root Folder'), findsNothing);
+    await widgetTester.tap(_folderIcon('Root Folder', root: true));
+    await widgetTester.pumpAndSettle();
+    expect(find.text('p'), findsOneWidget);
+    expect(find.text('Root Folder'), findsNothing);
   });
 
   testWidgets('open and return from goal picker folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<GoalPicker>, 'a'));
-    await widgetTester.pump();
-    expect(find.widgetWithText(DragTarget<GoalPicker>, 'a'), findsNothing);
+    await widgetTester.tap(_folderIcon('a', root: false));
+    await widgetTester.pumpAndSettle();
+    expect(find.text('a'), findsNothing);
     expect(
-      find.widgetWithText(DragTarget<GoalPicker>, 'Root Folder'),
+      find.text('Root Folder'),
       findsOneWidget,
     );
 
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<GoalPicker>, 'Root Folder'));
-    await widgetTester.pump();
-    expect(find.widgetWithText(DragTarget<GoalPicker>, 'a'), findsOneWidget);
-    expect(find.widgetWithText(DragTarget<GoalPicker>, 'Root Folder'), findsNothing);
+    await widgetTester.tap(_folderIcon('Root Folder', root: true));
+    await widgetTester.pumpAndSettle();
+    expect(find.text('a'), findsOneWidget);
+    expect(find.text('Root Folder'), findsNothing);
   });
 
   testWidgets('drag goal to folder and back to root', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
@@ -698,8 +686,7 @@ testWidgets('open goal editor, rename in appbar, and return',
 
     final goalOffset = widgetTester
         .getCenter(find.widgetWithText(ProjectItemCard, 'Example Goal'));
-    final folderOffset =
-        widgetTester.getCenter(find.widgetWithText(DragTarget<Goal>, 'p'));
+    final folderOffset = widgetTester.getCenter(_folderIcon('p', root: false));
 
     await widgetTester.dragFrom(goalOffset, folderOffset - goalOffset);
     await widgetTester.pump();
@@ -709,7 +696,7 @@ testWidgets('open goal editor, rename in appbar, and return',
       findsNothing,
     );
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'p'));
+    await widgetTester.tap(_folderIcon('p', root: false));
     await widgetTester.pump();
 
     expect(
@@ -719,8 +706,8 @@ testWidgets('open goal editor, rename in appbar, and return',
 
     final insideGoalOffset = widgetTester
         .getCenter(find.widgetWithText(ProjectItemCard, 'Example Goal'));
-    final rootFolderOffset = widgetTester
-        .getCenter(find.widgetWithText(DragTarget<Goal>, 'Root Folder'));
+    final rootFolderOffset =
+        widgetTester.getCenter(_folderIcon('Root Folder', root: true));
 
     await widgetTester.dragFrom(
       insideGoalOffset,
@@ -733,7 +720,7 @@ testWidgets('open goal editor, rename in appbar, and return',
       findsNothing,
     );
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'Root Folder'));
+    await widgetTester.tap(_folderIcon('Root Folder', root: true));
     await widgetTester.pump();
 
     expect(
@@ -742,12 +729,9 @@ testWidgets('open goal editor, rename in appbar, and return',
     );
   });
 
-  testWidgets('drag goal picker to folder and back to root', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+  testWidgets('drag goal picker to folder and back to root',
+      (widgetTester) async {
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [],
@@ -763,23 +747,22 @@ testWidgets('open goal editor, rename in appbar, and return',
 
     final pickerOffset =
         widgetTester.getCenter(find.widgetWithText(ProjectItemCard, 'picker1'));
-    final folderOffset = widgetTester
-        .getCenter(find.widgetWithText(DragTarget<GoalPicker>, 'a'));
+    final folderOffset = widgetTester.getCenter(_folderIcon('a', root: false));
 
     await widgetTester.dragFrom(pickerOffset, folderOffset - pickerOffset);
     await widgetTester.pump();
 
     expect(find.widgetWithText(ProjectItemCard, 'picker1'), findsNothing);
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<GoalPicker>, 'a'));
+    await widgetTester.tap(_folderIcon('a', root: false));
     await widgetTester.pump();
 
     expect(find.widgetWithText(ProjectItemCard, 'picker1'), findsOneWidget);
 
     final insidePickerOffset =
         widgetTester.getCenter(find.widgetWithText(ProjectItemCard, 'picker1'));
-    final rootFolderOffset = widgetTester
-        .getCenter(find.widgetWithText(DragTarget<GoalPicker>, 'Root Folder'));
+    final rootFolderOffset =
+        widgetTester.getCenter(_folderIcon('Root Folder', root: true));
 
     await widgetTester.dragFrom(
       insidePickerOffset,
@@ -789,15 +772,13 @@ testWidgets('open goal editor, rename in appbar, and return',
 
     expect(find.widgetWithText(ProjectItemCard, 'picker1'), findsNothing);
 
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<GoalPicker>, 'Root Folder'));
+    await widgetTester.tap(_folderIcon('Root Folder', root: true));
     await widgetTester.pump();
 
     expect(find.widgetWithText(ProjectItemCard, 'picker1'), findsOneWidget);
   });
 
   testWidgets('add goal folder and goal picker folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
@@ -822,8 +803,6 @@ testWidgets('open goal editor, rename in appbar, and return',
   });
 
   testWidgets('delete goal folder cancel and confirm', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await fs.directory(join(deployPath, 'goals')).create(recursive: true);
     final goal1 = Goal(
       name: 'goal1',
@@ -838,7 +817,7 @@ testWidgets('open goal editor, rename in appbar, and return',
     await widgetTester.pumpWidget(_buildTestWidget());
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'p'));
+    await widgetTester.tap(_folderIcon('p', root: false));
     await widgetTester.pump();
 
     expect(find.byTooltip('Delete goal folder'), findsOneWidget);
@@ -869,11 +848,7 @@ testWidgets('open goal editor, rename in appbar, and return',
 
   testWidgets('delete goal picker folder cancel and confirm',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [],
@@ -889,7 +864,7 @@ testWidgets('open goal editor, rename in appbar, and return',
     await widgetTester.pumpWidget(_buildTestWidget());
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<GoalPicker>, 'a'));
+    await widgetTester.tap(_folderIcon('a', root: false));
     await widgetTester.pump();
 
     expect(find.byTooltip('Delete GoalPicker folder'), findsOneWidget);
@@ -922,8 +897,6 @@ testWidgets('open goal editor, rename in appbar, and return',
 
   testWidgets('rename goal folder and reject duplicate folder name',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await prefs.setStringList(PrefsKeys.pathFolders, ['p', 'other']);
 
     await fs.directory(join(deployPath, 'goals')).create(recursive: true);
@@ -944,15 +917,15 @@ testWidgets('open goal editor, rename in appbar, and return',
     await widgetTester.testTextInput.receiveAction(TextInputAction.done);
     await widgetTester.pump();
 
-    expect(find.widgetWithText(DragTarget<Goal>, 'p'), findsNothing);
-    expect(find.widgetWithText(DragTarget<Goal>, 'r'), findsOneWidget);
+    expect(find.text('p'), findsNothing);
+    expect(find.text('r'), findsOneWidget);
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'r'));
+    await widgetTester.tap(_folderIcon('r', root: false));
     await widgetTester.pump();
 
     expect(find.widgetWithText(ProjectItemCard, 'goal1'), findsOneWidget);
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<Goal>, 'Root Folder'));
+    await widgetTester.tap(_folderIcon('Root Folder', root: true));
     await widgetTester.pump();
 
     await widgetTester.enterText(find.text('other'), 'r');
@@ -964,13 +937,9 @@ testWidgets('open goal editor, rename in appbar, and return',
 
   testWidgets('rename goal picker folder and reject duplicate folder name',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
     await prefs.setStringList(PrefsKeys.autoFolders, ['a', 'other']);
 
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
     final picker1 = GoalPicker(
       startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
       goals: [],
@@ -990,16 +959,15 @@ testWidgets('open goal editor, rename in appbar, and return',
     await widgetTester.testTextInput.receiveAction(TextInputAction.done);
     await widgetTester.pump();
 
-    expect(find.widgetWithText(DragTarget<GoalPicker>, 'a'), findsNothing);
-    expect(find.widgetWithText(DragTarget<GoalPicker>, 'r'), findsOneWidget);
+    expect(find.text('a'), findsNothing);
+    expect(find.text('r'), findsOneWidget);
 
-    await widgetTester.tap(find.widgetWithText(DragTarget<GoalPicker>, 'r'));
+    await widgetTester.tap(_folderIcon('r', root: false));
     await widgetTester.pump();
 
     expect(find.widgetWithText(ProjectItemCard, 'picker1'), findsOneWidget);
 
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<GoalPicker>, 'Root Folder'));
+    await widgetTester.tap(_folderIcon('Root Folder', root: true));
     await widgetTester.pump();
 
     await widgetTester.enterText(find.text('other'), 'r');
@@ -1010,7 +978,6 @@ testWidgets('open goal editor, rename in appbar, and return',
   });
 
   testWidgets('tapping FAB opens ManagementDialog', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await widgetTester.pumpWidget(_buildTestWidget());
@@ -1030,9 +997,7 @@ testWidgets('open goal editor, rename in appbar, and return',
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await fs.directory(join(deployPath, 'goals')).create(recursive: true);
-    await fs
-        .directory(join(deployPath, 'goalPickers'))
-        .create(recursive: true);
+    await fs.directory(join(deployPath, 'goalPickers')).create(recursive: true);
 
     final goal1 = Goal(
       name: 'Test Goal 1',

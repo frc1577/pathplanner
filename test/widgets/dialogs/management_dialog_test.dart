@@ -8,8 +8,6 @@ import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/dialogs/management_dialog.dart';
 
-import '../../test_helpers.dart';
-
 void main() {
   late Directory tempDir;
 
@@ -80,7 +78,6 @@ void main() {
   }
 
   testWidgets('shows linked waypoints on initial tab', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
@@ -97,7 +94,6 @@ void main() {
   });
 
   testWidgets('remove linked waypoint', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
@@ -131,7 +127,6 @@ void main() {
   });
 
   testWidgets('rename linked waypoint', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
@@ -174,9 +169,9 @@ void main() {
     await pumpFrames(widgetTester);
   });
 
-  testWidgets('rename linked waypoint duplicate shows snackbar and skips callback',
+  testWidgets(
+      'rename linked waypoint duplicate shows snackbar and skips callback',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
@@ -214,7 +209,6 @@ void main() {
 
   testWidgets('rename linked waypoint no change skips callback',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     Waypoint.linked['link1'] = const Pose2d(Translation2d(0, 0), Rotation2d());
@@ -247,7 +241,6 @@ void main() {
 
   testWidgets('loads, adds, renames, and removes entries in named tabs',
       (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     writeSettings({
@@ -274,7 +267,24 @@ void main() {
     );
     await pumpFrames(widgetTester);
 
-    await widgetTester.tap(find.text('Commands'));
+    for (final (tab, entry) in [
+      ('Controller Settings', 'pidDefault'),
+      ('Heading Strats', 'faceTarget'),
+      ('Commands', 'intakeOn'),
+      ('Triggers', 'hasPiece'),
+    ]) {
+      final tabFinder = find.text(tab);
+      await widgetTester.ensureVisible(tabFinder);
+      await widgetTester.pumpAndSettle();
+      await widgetTester.tap(tabFinder);
+      await pumpFrames(widgetTester);
+      expect(find.widgetWithText(ListTile, entry), findsOneWidget);
+    }
+
+    final commandsTab = find.text('Commands');
+    await widgetTester.ensureVisible(commandsTab);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(commandsTab);
     await pumpFrames(widgetTester);
     expect(find.widgetWithText(ListTile, 'intakeOn'), findsOneWidget);
 
