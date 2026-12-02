@@ -139,7 +139,7 @@ class PathPainter extends CustomPainter {
 
     if (!hidePoints) {
       for (int w = 0; w < waypoints.length; w++) {
-        _paintWaypoint(canvas, scale, w);
+        _paintWaypoint(canvas, size, scale, w);
       }
     }
   }
@@ -166,14 +166,20 @@ class PathPainter extends CustomPainter {
     }
   }
 
-  void _paintWaypoint(Canvas canvas, double scale, int waypointIdx) {
+  void _paintWaypoint(
+    Canvas canvas,
+    Size size,
+    double scale,
+    int waypointIdx,
+  ) {
     final waypoint = waypoints[waypointIdx];
+    final bool isSelected = waypointIdx == selectedWaypoint;
 
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
 
-    if (waypointIdx == selectedWaypoint) {
+    if (isSelected) {
       paint.color = Colors.orange;
     } else if (waypointIdx == hoveredWaypoint) {
       paint.color = Colors.deepPurpleAccent;
@@ -183,19 +189,72 @@ class PathPainter extends CustomPainter {
 
     if (!simple) {
       if (waypoint.toleranceM > 0) {
+        final Offset center = PathPainterUtil.pointToPixelOffset(
+          waypoint.anchor,
+          scale,
+          fieldImage,
+        );
+        final double radiusPx = PathPainterUtil.metersToPixels(
+          waypoint.toleranceM.toDouble(),
+          scale,
+          fieldImage,
+        );
+
         final tolerancePaint = Paint()
           ..style = PaintingStyle.stroke
-          ..color = colorScheme.secondary.withAlpha(80)
-          ..strokeWidth = 2;
-        canvas.drawCircle(
-          PathPainterUtil.pointToPixelOffset(
-              waypoint.anchor, scale, fieldImage),
-          PathPainterUtil.metersToPixels(
-              waypoint.toleranceM.toDouble(), scale, fieldImage),
-          tolerancePaint,
-        );
-      }
+          ..color = isSelected
+              ? Colors.orange.withAlpha(220)
+              : colorScheme.secondary.withAlpha(80)
+          ..strokeWidth = isSelected ? 2.5 : 2.0;
 
+        canvas.drawCircle(center, radiusPx, tolerancePaint);
+
+        if (isSelected) {
+          final String label = '${waypoint.toleranceM.toStringAsFixed(2)} m';
+          final textPainter = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: const TextStyle(
+                color: Colors.black,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+
+          const double angle = -pi / 4;
+          final Offset edgePos = Offset(
+            center.dx + (radiusPx + 6) * cos(angle),
+            center.dy + (radiusPx + 6) * sin(angle),
+          );
+
+          final double dx = edgePos.dx.clamp(
+            4.0,
+            size.width - textPainter.width - 4.0,
+          );
+          final double dy = edgePos.dy.clamp(
+            4.0,
+            size.height - textPainter.height - 4.0,
+          );
+
+          final pillRect = RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              dx - 6,
+              dy - 3,
+              textPainter.width + 12,
+              textPainter.height + 6,
+            ),
+            const Radius.circular(6),
+          );
+
+          canvas.drawRRect(
+            pillRect,
+            Paint()..color = Colors.orange,
+          );
+          textPainter.paint(canvas, Offset(dx, dy));
+        }
+      }
     }
 
     if (waypointIdx == 0) {
@@ -206,7 +265,7 @@ class PathPainter extends CustomPainter {
       paint.color = colorScheme.secondary;
     }
 
-    if (waypointIdx == selectedWaypoint) {
+    if (isSelected) {
       paint.color = Colors.orange;
     } else if (waypointIdx == hoveredWaypoint) {
       paint.color = Colors.deepPurpleAccent;
@@ -230,7 +289,7 @@ class PathPainter extends CustomPainter {
     // Draw heading handle knob
     if (!simple) {
       paint.style = PaintingStyle.fill;
-      if (waypointIdx == selectedWaypoint) {
+      if (isSelected) {
         paint.color = Colors.orange;
       } else if (waypointIdx == hoveredWaypoint) {
         paint.color = Colors.deepPurpleAccent;
