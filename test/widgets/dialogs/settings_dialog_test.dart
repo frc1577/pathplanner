@@ -32,5 +32,7 @@ void main() {
         ),
       ),
     ));
+
+    expect(find.byType(SettingsDialog), findsOneWidget);
   });
 }

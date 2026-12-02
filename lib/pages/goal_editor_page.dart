@@ -86,7 +86,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     } else if (_selectedWaypoint != null) {
       if (oldIndex < _selectedWaypoint! && newIndex >= _selectedWaypoint!) {
         _selectedWaypoint = _selectedWaypoint! - 1;
-      } else if (oldIndex > _selectedWaypoint! && newIndex <= _selectedWaypoint!) {
+      } else if (oldIndex > _selectedWaypoint! &&
+          newIndex <= _selectedWaypoint!) {
         _selectedWaypoint = _selectedWaypoint! + 1;
       }
     }
@@ -128,12 +129,14 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   }
 
   double _anchorRadiusMeters(double scale) {
-    final px = PathPainterUtil.uiPointSizeToPixels(25, scale, widget.fieldImage);
+    final px =
+        PathPainterUtil.uiPointSizeToPixels(25, scale, widget.fieldImage);
     return PathPainterUtil.pixelsToMeters(px, scale, widget.fieldImage);
   }
 
   double _headingRadiusMeters(double scale) {
-    final px = PathPainterUtil.uiPointSizeToPixels(20, scale, widget.fieldImage);
+    final px =
+        PathPainterUtil.uiPointSizeToPixels(20, scale, widget.fieldImage);
     return PathPainterUtil.pixelsToMeters(px, scale, widget.fieldImage);
   }
 
@@ -159,11 +162,12 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     Icon(Icons.touch_app_rounded,
                         size: 18, color: colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text(
-                      'Click empty field to place waypoint • Drag anchor or heading handle • Right-click waypoint to delete',
-                      style: Theme.of(context).textTheme.bodySmall,
+                    Expanded(
+                      child: Text(
+                        'Click empty field to place waypoint • Drag anchor or heading handle • Right-click waypoint to delete',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
-                    const Spacer(),
                     if (widget.goal.waypoints.isNotEmpty)
                       TextButton.icon(
                         onPressed: () {
@@ -245,8 +249,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                 for (int i = widget.goal.waypoints.length - 1;
                                     i >= 0;
                                     i--) {
-                                  if (_isNearAnchor(widget.goal.waypoints[i],
-                                      pos, anchorR)) {
+                                  if (_isNearAnchor(
+                                      widget.goal.waypoints[i], pos, anchorR)) {
                                     final before = _cloneWaypoints();
                                     widget.goal.waypoints.removeAt(i);
                                     if (_selectedWaypoint == i) {
@@ -406,8 +410,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     label: 'Success Condition',
                     noneLabel: 'No Trigger',
                     currentValue: widget.goal.successCondition,
-                    options:
-                        TriggersStore.triggers.map((t) => t.name).toList(),
+                    options: TriggersStore.triggers.map((t) => t.name).toList(),
                     onChanged: (val) {
                       widget.goal.successCondition = val ?? '';
                       _notifyChanged();
@@ -429,8 +432,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     label: 'Failure Condition',
                     noneLabel: 'No Trigger',
                     currentValue: widget.goal.failiureCondition,
-                    options:
-                        TriggersStore.triggers.map((t) => t.name).toList(),
+                    options: TriggersStore.triggers.map((t) => t.name).toList(),
                     onChanged: (val) {
                       widget.goal.failiureCondition = val ?? '';
                       _notifyChanged();
@@ -710,7 +712,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
               tooltip: 'Move Up',
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-              onPressed: canMoveUp ? () => _moveWaypoint(index, index - 1) : null,
+              onPressed:
+                  canMoveUp ? () => _moveWaypoint(index, index - 1) : null,
             ),
             IconButton(
               tooltip: 'Move Down',

@@ -15,7 +15,6 @@ void main() {
 
   testWidgets('pplib update card', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
-
     var updateChecker = MockUpdateChecker();
 
     when(updateChecker.isPPLibUpdateAvailable(

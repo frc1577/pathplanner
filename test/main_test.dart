@@ -40,5 +40,7 @@ void main() {
       updateChecker: updateChecker,
     ));
     await widgetTester.pumpAndSettle();
+
+    expect(find.byType(PathPlanner), findsOneWidget);
   });
 }

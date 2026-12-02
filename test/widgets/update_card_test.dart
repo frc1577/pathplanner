@@ -14,7 +14,6 @@ void main() {
 
   testWidgets('gui update card', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
-
     var updateChecker = MockUpdateChecker();
 
     when(updateChecker.isGuiUpdateAvailable(any))
