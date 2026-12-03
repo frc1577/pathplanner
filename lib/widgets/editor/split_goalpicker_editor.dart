@@ -46,6 +46,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
   int? _hoveredGoalIndex;
   late bool _treeOnRight;
   bool _panelHidden = false;
+  late bool _showGrid;
 
   bool _hoveringStartPose = false;
   bool _hoveringStartHeading = false;
@@ -63,6 +64,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
 
     _treeOnRight =
         widget.prefs.getBool(PrefsKeys.treeOnRight) ?? Defaults.treeOnRight;
+    _showGrid = widget.prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid;
 
     double treeWeight = widget.prefs.getDouble(PrefsKeys.editorTreeWeight) ??
         Defaults.editorTreeWeight;
@@ -94,6 +96,13 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     _startYController.dispose();
     _startRotController.dispose();
     super.dispose();
+  }
+
+  void _toggleShowGrid() {
+    setState(() {
+      _showGrid = !_showGrid;
+      widget.prefs.setBool(PrefsKeys.showGrid, _showGrid);
+    });
   }
 
   void _syncStartPoseControllers() {
@@ -296,6 +305,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                               highlightStartHeading: _hoveringStartHeading ||
                                   _draggingStartHeading,
                               prefs: widget.prefs,
+                              showGrid: _showGrid,
                             ),
                           ),
                         ),
@@ -377,7 +387,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header with hide and side-swap buttons
+        // Header with grid, hide, and side-swap buttons
         Row(
           children: [
             Icon(Icons.flag_rounded, color: colorScheme.primary),
@@ -389,6 +399,15 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
+            ),
+            IconButton(
+              tooltip: _showGrid ? 'Hide Grid (0.5m)' : 'Show Grid (0.5m)',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.grid_4x4_rounded,
+                color: _showGrid ? colorScheme.primary : null,
+              ),
+              onPressed: _toggleShowGrid,
             ),
             IconButton(
               tooltip: 'Hide GoalPicker tab',
@@ -766,6 +785,7 @@ class _GoalPickerPainter extends CustomPainter {
   final bool highlightStartPose;
   final bool highlightStartHeading;
   final SharedPreferences prefs;
+  final bool showGrid;
 
   late final RobotConfig robotConfig;
   final List<Feature> robotFeatures = [];
@@ -779,6 +799,7 @@ class _GoalPickerPainter extends CustomPainter {
     required this.highlightStartPose,
     required this.highlightStartHeading,
     required this.prefs,
+    required this.showGrid,
   }) {
     robotConfig = RobotConfig.fromPrefs(prefs);
     for (String featureJson in prefs.getStringList(PrefsKeys.robotFeatures) ??
@@ -794,7 +815,7 @@ class _GoalPickerPainter extends CustomPainter {
     final scale = size.width / fieldImage.defaultSize.width;
 
     // 1. Optional grid
-    if (prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid) {
+    if (showGrid) {
       final gridPaint = Paint()
         ..color = colorScheme.secondary.withAlpha(50)
         ..strokeWidth = 1;
