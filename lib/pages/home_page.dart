@@ -221,14 +221,50 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     super.dispose();
   }
 
+  Future<void> _refreshStoresFromSettings() async {
+    final ok = await StoresService.refreshFromSettingsJson(
+      prefs: widget.prefs,
+      fs: fs,
+    );
+    if (!mounted) return;
+    ProjectPage.settingsUpdated = true;
+    setState(() {});
+    ScaffoldMessenger.of(this.context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Refreshed stores from settings.json'
+              : 'Could not reload settings.json',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       key: _key,
       appBar: CustomAppBar(
-        titleWidget: Text(
-          _projectDir == null ? 'PathPlanner' : basename(_projectDir!.path),
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+        titleWidget: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _projectDir == null
+                    ? 'PathPlanner'
+                    : basename(_projectDir!.path),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (_projectDir != null)
+              IconButton(
+                tooltip: 'Refresh Stores from settings.json',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: _refreshStoresFromSettings,
+              ),
+          ],
         ),
       ),
       drawer: _projectDir == null ? null : _buildDrawer(context),
@@ -780,5 +816,4 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       _fieldImages.add(FieldImage.custom(fs.file(e.path)));
     }
   }
-
 }
