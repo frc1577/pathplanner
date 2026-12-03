@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/waypoint.dart';
@@ -46,12 +48,66 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   int? _draggingWaypoint;
   bool _draggingHeading = false;
   List<Waypoint>? _dragStartSnapshot;
+  List<Waypoint>? _scrollStartSnapshot;
+  Timer? _scrollUndoTimer;
   late String _lastKnownName;
+
+  static const double _toleranceStepMeters = 0.05;
 
   @override
   void initState() {
     super.initState();
     _lastKnownName = widget.goal.name;
+  }
+
+  @override
+  void dispose() {
+    _scrollUndoTimer?.cancel();
+    _flushScrollUndo();
+    super.dispose();
+  }
+
+  void _flushScrollUndo() {
+    if (_scrollStartSnapshot != null) {
+      _recordUndo(_scrollStartSnapshot!, _cloneWaypoints());
+      _scrollStartSnapshot = null;
+    }
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+
+    final int? targetIndex =
+        (_selectedWaypoint != null &&
+                _selectedWaypoint! >= 0 &&
+                _selectedWaypoint! < widget.goal.waypoints.length)
+            ? _selectedWaypoint
+            : _hoveredWaypoint;
+
+    if (targetIndex == null ||
+        targetIndex < 0 ||
+        targetIndex >= widget.goal.waypoints.length) {
+      return;
+    }
+
+    final waypoint = widget.goal.waypoints[targetIndex];
+    if (waypoint.isLocked) return;
+
+    // Scrolling up (negative dy) increases tolerance; scrolling down decreases it
+    final double direction = event.scrollDelta.dy < 0 ? 1.0 : -1.0;
+    final double nextTolerance =
+        max(0.0, waypoint.toleranceM + direction * _toleranceStepMeters);
+    final double roundedTolerance =
+        double.parse(nextTolerance.toStringAsFixed(2));
+
+    if (roundedTolerance == waypoint.toleranceM) return;
+
+    _scrollStartSnapshot ??= _cloneWaypoints();
+    waypoint.toleranceM = roundedTolerance;
+    _notifyChanged();
+
+    _scrollUndoTimer?.cancel();
+    _scrollUndoTimer = Timer(const Duration(milliseconds: 250), _flushScrollUndo);
   }
 
   void _notifyChanged({String? previousName}) {
@@ -186,7 +242,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Click empty field to place waypoint • Drag anchor or heading handle • Right-click waypoint to delete',
+                        'Click empty field to place waypoint • Scroll to adjust tolerance • Drag anchor or heading handle • Right-click waypoint to delete',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
@@ -217,143 +273,148 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                           final anchorR = _anchorRadiusMeters(scale);
                           final headingR = _headingRadiusMeters(scale);
 
-                          return MouseRegion(
-                            onHover: (event) {
-                              final pos =
-                                  _offsetToField(event.localPosition, scale);
-                              int? found;
-                              for (int i = widget.goal.waypoints.length - 1;
-                                  i >= 0;
-                                  i--) {
-                                final w = widget.goal.waypoints[i];
-                                if (_isNearAnchor(w, pos, anchorR)) {
-                                  found = i;
-                                  break;
-                                }
-                              }
-                              if (found != _hoveredWaypoint) {
-                                setState(() => _hoveredWaypoint = found);
-                              }
-                            },
-                            onExit: (_) {
-                              if (_hoveredWaypoint != null) {
-                                setState(() => _hoveredWaypoint = null);
-                              }
-                            },
-                            child: GestureDetector(
-                              onTapUp: (details) {
-                                final pos = _offsetToField(
-                                    details.localPosition, scale);
-
-                                // Check if tapping an existing waypoint first
+                          return Listener(
+                            onPointerSignal: _handlePointerSignal,
+                            child: MouseRegion(
+                              onHover: (event) {
+                                final pos =
+                                    _offsetToField(event.localPosition, scale);
+                                int? found;
                                 for (int i = widget.goal.waypoints.length - 1;
                                     i >= 0;
                                     i--) {
                                   final w = widget.goal.waypoints[i];
                                   if (_isNearAnchor(w, pos, anchorR)) {
-                                    setState(() => _selectedWaypoint = i);
-                                    return;
+                                    found = i;
+                                    break;
                                   }
                                 }
-
-                                // Otherwise place a new waypoint
-                                final before = _cloneWaypoints();
-                                widget.goal.waypoints
-                                    .add(Waypoint(anchor: pos));
-                                _selectedWaypoint =
-                                    widget.goal.waypoints.length - 1;
-                                _recordUndo(before, _cloneWaypoints());
-                                _notifyChanged();
+                                if (found != _hoveredWaypoint) {
+                                  setState(() => _hoveredWaypoint = found);
+                                }
                               },
-                              onSecondaryTapUp: (details) {
-                                final pos = _offsetToField(
-                                    details.localPosition, scale);
-                                for (int i = widget.goal.waypoints.length - 1;
-                                    i >= 0;
-                                    i--) {
-                                  if (_isNearAnchor(
-                                      widget.goal.waypoints[i], pos, anchorR)) {
-                                    final before = _cloneWaypoints();
-                                    widget.goal.waypoints.removeAt(i);
-                                    if (_selectedWaypoint == i) {
-                                      _selectedWaypoint = null;
-                                    } else if (_selectedWaypoint != null &&
-                                        _selectedWaypoint! > i) {
-                                      _selectedWaypoint =
-                                          _selectedWaypoint! - 1;
+                              onExit: (_) {
+                                if (_hoveredWaypoint != null) {
+                                  setState(() => _hoveredWaypoint = null);
+                                }
+                              },
+                              child: GestureDetector(
+                                onTapUp: (details) {
+                                  final pos = _offsetToField(
+                                      details.localPosition, scale);
+
+                                  // Check if tapping an existing waypoint first
+                                  for (int i = widget.goal.waypoints.length - 1;
+                                      i >= 0;
+                                      i--) {
+                                    final w = widget.goal.waypoints[i];
+                                    if (_isNearAnchor(w, pos, anchorR)) {
+                                      setState(() => _selectedWaypoint = i);
+                                      return;
                                     }
-                                    _recordUndo(before, _cloneWaypoints());
-                                    _notifyChanged();
-                                    return;
                                   }
-                                }
-                              },
-                              onPanStart: (details) {
-                                final pos = _offsetToField(
-                                    details.localPosition, scale);
-                                for (int i = widget.goal.waypoints.length - 1;
-                                    i >= 0;
-                                    i--) {
-                                  final w = widget.goal.waypoints[i];
-                                  if (w.isLocked) continue;
-                                  if (_isNearAnchor(w, pos, anchorR)) {
-                                    _dragStartSnapshot = _cloneWaypoints();
-                                    _draggingWaypoint = i;
-                                    _draggingHeading = false;
-                                    setState(() => _selectedWaypoint = i);
-                                    return;
-                                  }
-                                }
-                              },
-                              onPanUpdate: (details) {
-                                if (_draggingWaypoint == null) return;
-                                final pos = _offsetToField(
-                                    details.localPosition, scale);
-                                final w =
-                                    widget.goal.waypoints[_draggingWaypoint!];
-                                if (_draggingHeading) {
-                                  final angle = atan2(
-                                    pos.y - w.anchor.y,
-                                    pos.x - w.anchor.x,
-                                  );
-                                } else {
-                                  w.move(pos.x, pos.y);
-                                }
-                                _notifyChanged();
-                              },
-                              onPanEnd: (_) {
-                                if (_draggingWaypoint != null) {
-                                  if (_dragStartSnapshot != null) {
-                                    _recordUndo(
-                                        _dragStartSnapshot!, _cloneWaypoints());
-                                  }
-                                  _draggingWaypoint = null;
-                                  _draggingHeading = false;
-                                  _dragStartSnapshot = null;
+
+                                  // Otherwise place a new waypoint
+                                  final before = _cloneWaypoints();
+                                  widget.goal.waypoints
+                                      .add(Waypoint(anchor: pos));
+                                  _selectedWaypoint =
+                                      widget.goal.waypoints.length - 1;
+                                  _recordUndo(before, _cloneWaypoints());
                                   _notifyChanged();
-                                }
-                              },
-                              child: Stack(
-                                children: [
-                                  Positioned.fill(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: widget.fieldImage.getWidget(),
-                                    ),
-                                  ),
-                                  Positioned.fill(
-                                    child: CustomPaint(
-                                      painter: PathPainter(
-                                        colorScheme: colorScheme,
-                                        waypoints: widget.goal.waypoints,
-                                        fieldImage: widget.fieldImage,
-                                        hoveredWaypoint: _hoveredWaypoint,
-                                        selectedWaypoint: _selectedWaypoint,
-                                        prefs: widget.prefs,
+                                },
+                                onSecondaryTapUp: (details) {
+                                  final pos = _offsetToField(
+                                      details.localPosition, scale);
+                                  for (int i = widget.goal.waypoints.length - 1;
+                                      i >= 0;
+                                      i--) {
+                                    if (_isNearAnchor(
+                                        widget.goal.waypoints[i],
+                                        pos,
+                                        anchorR)) {
+                                      final before = _cloneWaypoints();
+                                      widget.goal.waypoints.removeAt(i);
+                                      if (_selectedWaypoint == i) {
+                                        _selectedWaypoint = null;
+                                      } else if (_selectedWaypoint != null &&
+                                          _selectedWaypoint! > i) {
+                                        _selectedWaypoint =
+                                            _selectedWaypoint! - 1;
+                                      }
+                                      _recordUndo(before, _cloneWaypoints());
+                                      _notifyChanged();
+                                      return;
+                                    }
+                                  }
+                                },
+                                onPanStart: (details) {
+                                  final pos = _offsetToField(
+                                      details.localPosition, scale);
+                                  for (int i = widget.goal.waypoints.length - 1;
+                                      i >= 0;
+                                      i--) {
+                                    final w = widget.goal.waypoints[i];
+                                    if (w.isLocked) continue;
+                                    if (_isNearAnchor(w, pos, anchorR)) {
+                                      _dragStartSnapshot = _cloneWaypoints();
+                                      _draggingWaypoint = i;
+                                      _draggingHeading = false;
+                                      setState(() => _selectedWaypoint = i);
+                                      return;
+                                    }
+                                  }
+                                },
+                                onPanUpdate: (details) {
+                                  if (_draggingWaypoint == null) return;
+                                  final pos = _offsetToField(
+                                      details.localPosition, scale);
+                                  final w =
+                                      widget.goal.waypoints[_draggingWaypoint!];
+                                  if (_draggingHeading) {
+                                    final angle = atan2(
+                                      pos.y - w.anchor.y,
+                                      pos.x - w.anchor.x,
+                                    );
+                                  } else {
+                                    w.move(pos.x, pos.y);
+                                  }
+                                  _notifyChanged();
+                                },
+                                onPanEnd: (_) {
+                                  if (_draggingWaypoint != null) {
+                                    if (_dragStartSnapshot != null) {
+                                      _recordUndo(_dragStartSnapshot!,
+                                          _cloneWaypoints());
+                                    }
+                                    _draggingWaypoint = null;
+                                    _draggingHeading = false;
+                                    _dragStartSnapshot = null;
+                                    _notifyChanged();
+                                  }
+                                },
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: widget.fieldImage.getWidget(),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    Positioned.fill(
+                                      child: CustomPaint(
+                                        painter: PathPainter(
+                                          colorScheme: colorScheme,
+                                          waypoints: widget.goal.waypoints,
+                                          fieldImage: widget.fieldImage,
+                                          hoveredWaypoint: _hoveredWaypoint,
+                                          selectedWaypoint: _selectedWaypoint,
+                                          prefs: widget.prefs,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           );
