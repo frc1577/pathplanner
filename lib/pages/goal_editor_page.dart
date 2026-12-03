@@ -65,6 +65,28 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     setState(() {});
   }
 
+  Future<void> _refreshStores() async {
+    final ok = await StoresService.refreshFromSettingsJson(
+      prefs: widget.prefs,
+    );
+    if (!mounted) return;
+    if (ok) {
+      _notifyChanged();
+    } else {
+      setState(() {});
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Refreshed stores from settings.json'
+              : 'Could not reload settings.json',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   List<Waypoint> _cloneWaypoints() =>
       [for (final w in widget.goal.waypoints) w.clone()];
 
@@ -470,19 +492,30 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
 
     return Scaffold(
       appBar: CustomAppBar(
-        titleWidget: RenamableTitle(
-          title: widget.goal.name,
-          textStyle: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w500,
-            color: colorScheme.onSurface,
-          ),
-          onRename: (value) {
-            final previousName = _lastKnownName;
-            widget.goal.name = value;
-            widget.onRenamed.call(value);
-            _notifyChanged(previousName: previousName);
-          },
+        titleWidget: Row(
+          children: [
+            Expanded(
+              child: RenamableTitle(
+                title: widget.goal.name,
+                textStyle: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w500,
+                  color: colorScheme.onSurface,
+                ),
+                onRename: (value) {
+                  final previousName = _lastKnownName;
+                  widget.goal.name = value;
+                  widget.onRenamed.call(value);
+                  _notifyChanged(previousName: previousName);
+                },
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh Stores from settings.json',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _refreshStores,
+            ),
+          ],
         ),
         leading: BackButton(
           onPressed: () {

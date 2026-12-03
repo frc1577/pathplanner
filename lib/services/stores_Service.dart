@@ -1,4 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file/file.dart';
+import 'package:file/local.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:pathplanner/services/log.dart';
+import 'package:pathplanner/util/prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class NamedItem {
   final String name;
@@ -221,5 +230,45 @@ class NamedGoalsStore {
 
   static List<Map<String, dynamic>> toJson() {
     return [for (final item in _namedGoals) item.toJson()];
+  }
+}
+
+class StoresService {
+  static Future<bool> refreshFromSettingsJson({
+    required SharedPreferences prefs,
+    FileSystem fs = const LocalFileSystem(),
+  }) async {
+    final projectDir = prefs.getString(PrefsKeys.currentProjectDir);
+    if (projectDir == null || projectDir.isEmpty) {
+      return false;
+    }
+
+    final isWpilLb = fs.file(p.join(projectDir, 'build.gradle')).existsSync();
+    final pathplannerDir = isWpilLb
+        ? p.join(projectDir, 'src', 'main', 'deploy', 'pathplanner')
+        : p.join(projectDir, 'deploy', 'pathplanner');
+    final settingsFile = fs.file(p.join(pathplannerDir, 'settings.json'));
+
+    if (!await settingsFile.exists()) {
+      return false;
+    }
+
+    try {
+      final contents = await settingsFile.readAsString();
+      final decoded = jsonDecode(contents);
+      if (decoded is! Map<String, dynamic>) {
+        return false;
+      }
+
+      ControllerSettingsStore.loadFromJson(decoded[PrefsKeys.controllerSettings]);
+      HeadingStratsStore.loadFromJson(decoded[PrefsKeys.headingStrats]);
+      CommandsStore.loadFromJson(decoded[PrefsKeys.commands]);
+      TriggersStore.loadFromJson(decoded[PrefsKeys.triggers]);
+      NamedGoalsStore.loadFromJson(decoded[PrefsKeys.goals] ?? decoded['goals']);
+      return true;
+    } catch (e, stack) {
+      Log.error('Failed to refresh stores from settings.json', e, stack);
+      return false;
+    }
   }
 }
