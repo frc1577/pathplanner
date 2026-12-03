@@ -117,9 +117,9 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     final double step = _snapToGrid ? _gridSpacingMeters : _arrowStepMeters;
 
     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      dx = -step;
-    } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
       dx = step;
+    } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      dx = -step;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
       dy = step;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {

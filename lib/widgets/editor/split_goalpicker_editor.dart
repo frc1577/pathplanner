@@ -579,7 +579,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                 final newGoal = Goal(
                   name: 'Goal ${widget.goalPicker.goals.length + 1}',
                   waypoints: [
-                    Waypoint(anchor: const Translation2d(4.0, 6.0)),
+                    Waypoint(anchor: const Translation2d(0, 0)),
                   ],
                 );
                 widget.onPromoteGoalToProject?.call(newGoal);
@@ -852,11 +852,24 @@ class _GoalPickerPainter extends CustomPainter {
       final gridSpacing =
           PathPainterUtil.metersToPixels(0.5, scale, fieldImage);
 
-      for (double x = 0; x <= size.width; x += gridSpacing) {
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-      }
-      for (double y = 0; y <= size.height; y += gridSpacing) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      if (gridSpacing > 0) {
+        final originPx = PathPainterUtil.pointToPixelOffset(
+          const Translation2d(0, 0),
+          scale,
+          fieldImage,
+        );
+
+        final firstX =
+            originPx.dx - ((originPx.dx / gridSpacing).floor() * gridSpacing);
+        for (double x = firstX; x <= size.width; x += gridSpacing) {
+          canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+        }
+
+        final firstY =
+            originPx.dy - ((originPx.dy / gridSpacing).floor() * gridSpacing);
+        for (double y = firstY; y <= size.height; y += gridSpacing) {
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+        }
       }
     }
 

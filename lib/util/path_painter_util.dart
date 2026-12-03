@@ -243,13 +243,25 @@ class PathPainterUtil {
 
   static Offset pointToPixelOffset(
       Translation2d point, double scale, FieldImage fieldImage) {
+    final ppm = fieldImage.pixelsPerMeter.toDouble();
+    final fieldWidthMeters =
+        (fieldImage.defaultSize.width / ppm) - (2 * fieldImage.marginMeters);
+    final fieldHeightMeters =
+        (fieldImage.defaultSize.height / ppm) - (2 * fieldImage.marginMeters);
+
+    final centerX = fieldWidthMeters / 2.0;
+    final centerY = fieldHeightMeters / 2.0;
+
+    // Origin (0, 0) at center of field; +x points left toward blue alliance wall; +y points up
+    final metersFromLeftEdge =
+        fieldImage.marginMeters + centerX - point.x.toDouble();
+    final metersFromTopEdge =
+        fieldImage.marginMeters + centerY - point.y.toDouble();
+
     return Offset(
-            (point.x + fieldImage.marginMeters) *
-                fieldImage.pixelsPerMeter.toDouble(),
-            fieldImage.defaultSize.height -
-                ((point.y + fieldImage.marginMeters) *
-                    fieldImage.pixelsPerMeter))
-        .scale(scale, scale);
+      metersFromLeftEdge * ppm * scale,
+      metersFromTopEdge * ppm * scale,
+    );
   }
 
   static double metersToPixels(
@@ -260,10 +272,23 @@ class PathPainterUtil {
   static Translation2d pixelOffsetToPoint(
       Offset pixelOffset, double scale, FieldImage fieldImage) {
     final ppm = fieldImage.pixelsPerMeter.toDouble();
-    final x = (pixelOffset.dx / scale) / ppm - fieldImage.marginMeters;
-    final y = ((fieldImage.defaultSize.height - (pixelOffset.dy / scale)) /
-            ppm) -
-        fieldImage.marginMeters;
+    final fieldWidthMeters =
+        (fieldImage.defaultSize.width / ppm) - (2 * fieldImage.marginMeters);
+    final fieldHeightMeters =
+        (fieldImage.defaultSize.height / ppm) - (2 * fieldImage.marginMeters);
+
+    final centerX = fieldWidthMeters / 2.0;
+    final centerY = fieldHeightMeters / 2.0;
+
+    final unscaledOffset = pixelOffset / scale;
+    final metersFromLeftEdge =
+        (unscaledOffset.dx / ppm) - fieldImage.marginMeters;
+    final metersFromTopEdge =
+        (unscaledOffset.dy / ppm) - fieldImage.marginMeters;
+
+    final x = centerX - metersFromLeftEdge;
+    final y = centerY - metersFromTopEdge;
+
     return Translation2d(x, y);
   }
 
