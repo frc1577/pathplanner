@@ -43,9 +43,11 @@ class GoalEditorPage extends StatefulWidget {
 }
 
 class _GoalEditorPageState extends State<GoalEditorPage> {
+  final GlobalKey _fieldKey = GlobalKey();
   int? _selectedWaypoint;
   int? _hoveredWaypoint;
   int? _draggingWaypoint;
+  int? _activePointerId;
   bool _draggingHeading = false;
   bool _sidebarHidden = false;
   List<Waypoint>? _dragStartSnapshot;
@@ -73,6 +75,22 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
       _recordUndo(_scrollStartSnapshot!, _cloneWaypoints());
       _scrollStartSnapshot = null;
     }
+  }
+
+  double? _currentFieldScale() {
+    final renderBox =
+        _fieldKey.currentContext?.findRenderObject() as RenderBox?;
+    if (renderBox == null || !renderBox.hasSize) return null;
+    return renderBox.size.width / widget.fieldImage.defaultSize.width;
+  }
+
+  Translation2d? _globalToField(Offset globalPos) {
+    final renderBox =
+        _fieldKey.currentContext?.findRenderObject() as RenderBox?;
+    if (renderBox == null || !renderBox.hasSize) return null;
+    final localPos = renderBox.globalToLocal(globalPos);
+    final scale = renderBox.size.width / widget.fieldImage.defaultSize.width;
+    return _offsetToField(localPos, scale);
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
@@ -213,12 +231,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     return PathPainterUtil.pixelsToMeters(px, scale, widget.fieldImage);
   }
 
-  double _headingRadiusMeters(double scale) {
-    final px =
-        PathPainterUtil.uiPointSizeToPixels(20, scale, widget.fieldImage);
-    return PathPainterUtil.pixelsToMeters(px, scale, widget.fieldImage);
-  }
-
   bool _isNearAnchor(Waypoint w, Translation2d pos, double radius) {
     return (w.anchor - pos).norm <= radius;
   }
@@ -235,363 +247,350 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    final editorBody = Stack(
+    final editorBody = Row(
       children: [
-        Row(
-          children: [
-            // Field canvas
-            Expanded(
-              flex: 3,
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.touch_app_rounded,
-                            size: 18, color: colorScheme.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Click empty field to place waypoint • Scroll to adjust tolerance • Drag anchor or heading handle • Right-click waypoint to delete',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: Center(
-                        child: AspectRatio(
-                          aspectRatio: widget.fieldImage.defaultSize.width /
-                              widget.fieldImage.defaultSize.height,
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final scale = constraints.maxWidth /
-                                  widget.fieldImage.defaultSize.width;
-                              final anchorR = _anchorRadiusMeters(scale);
-                              final headingR = _headingRadiusMeters(scale);
+        // Field canvas
+        Expanded(
+          flex: 3,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerSignal: _handlePointerSignal,
+            onPointerDown: (event) {
+              if (event.buttons != kPrimaryMouseButton) return;
+              final scale = _currentFieldScale();
+              final pos = _globalToField(event.position);
+              if (scale == null || pos == null) return;
+              final anchorR = _anchorRadiusMeters(scale);
 
-                              return Listener(
-                                onPointerSignal: _handlePointerSignal,
-                                child: MouseRegion(
-                                  onHover: (event) {
-                                    final pos = _offsetToField(
-                                        event.localPosition, scale);
-                                    int? found;
-                                    for (int i =
-                                            widget.goal.waypoints.length - 1;
-                                        i >= 0;
-                                        i--) {
-                                      final w = widget.goal.waypoints[i];
-                                      if (_isNearAnchor(w, pos, anchorR)) {
-                                        found = i;
-                                        break;
-                                      }
-                                    }
-                                    if (found != _hoveredWaypoint) {
-                                      setState(() => _hoveredWaypoint = found);
-                                    }
-                                  },
-                                  onExit: (_) {
-                                    if (_hoveredWaypoint != null) {
-                                      setState(() => _hoveredWaypoint = null);
-                                    }
-                                  },
-                                  child: GestureDetector(
-                                    onTapUp: (details) {
-                                      final pos = _offsetToField(
-                                          details.localPosition, scale);
-
-                                      // Check if tapping an existing waypoint first
-                                      for (int i =
-                                              widget.goal.waypoints.length - 1;
-                                          i >= 0;
-                                          i--) {
-                                        final w = widget.goal.waypoints[i];
-                                        if (_isNearAnchor(w, pos, anchorR)) {
-                                          setState(() => _selectedWaypoint = i);
-                                          return;
-                                        }
-                                      }
-
-                                      // Otherwise place a new waypoint
-                                      final before = _cloneWaypoints();
-                                      widget.goal.waypoints
-                                          .add(Waypoint(anchor: pos));
-                                      _selectedWaypoint =
-                                          widget.goal.waypoints.length - 1;
-                                      _recordUndo(before, _cloneWaypoints());
-                                      _notifyChanged();
-                                    },
-                                    onSecondaryTapUp: (details) {
-                                      final pos = _offsetToField(
-                                          details.localPosition, scale);
-                                      for (int i =
-                                              widget.goal.waypoints.length - 1;
-                                          i >= 0;
-                                          i--) {
-                                        if (_isNearAnchor(
-                                            widget.goal.waypoints[i],
-                                            pos,
-                                            anchorR)) {
-                                          final before = _cloneWaypoints();
-                                          widget.goal.waypoints.removeAt(i);
-                                          if (_selectedWaypoint == i) {
-                                            _selectedWaypoint = null;
-                                          } else if (_selectedWaypoint != null &&
-                                              _selectedWaypoint! > i) {
-                                            _selectedWaypoint =
-                                                _selectedWaypoint! - 1;
-                                          }
-                                          _recordUndo(before, _cloneWaypoints());
-                                          _notifyChanged();
-                                          return;
-                                        }
-                                      }
-                                    },
-                                    onPanStart: (details) {
-                                      final pos = _offsetToField(
-                                          details.localPosition, scale);
-                                      for (int i =
-                                              widget.goal.waypoints.length - 1;
-                                          i >= 0;
-                                          i--) {
-                                        final w = widget.goal.waypoints[i];
-                                        if (w.isLocked) continue;
-                                        if (_isNearAnchor(w, pos, anchorR)) {
-                                          _dragStartSnapshot = _cloneWaypoints();
-                                          _draggingWaypoint = i;
-                                          _draggingHeading = false;
-                                          setState(() => _selectedWaypoint = i);
-                                          return;
-                                        }
-                                      }
-                                    },
-                                    onPanUpdate: (details) {
-                                      if (_draggingWaypoint == null) return;
-                                      final pos = _offsetToField(
-                                          details.localPosition, scale);
-                                      final w = widget
-                                          .goal.waypoints[_draggingWaypoint!];
-                                      if (_draggingHeading) {
-                                        final angle = atan2(
-                                          pos.y - w.anchor.y,
-                                          pos.x - w.anchor.x,
-                                        );
-                                      } else {
-                                        w.move(pos.x, pos.y);
-                                      }
-                                      _notifyChanged();
-                                    },
-                                    onPanEnd: (_) {
-                                      if (_draggingWaypoint != null) {
-                                        if (_dragStartSnapshot != null) {
-                                          _recordUndo(_dragStartSnapshot!,
-                                              _cloneWaypoints());
-                                        }
-                                        _draggingWaypoint = null;
-                                        _draggingHeading = false;
-                                        _dragStartSnapshot = null;
-                                        _notifyChanged();
-                                      }
-                                    },
-                                    child: Stack(
-                                      children: [
-                                        Positioned.fill(
-                                          child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            child: widget.fieldImage.getWidget(),
-                                          ),
-                                        ),
-                                        Positioned.fill(
-                                          child: CustomPaint(
-                                            painter: PathPainter(
-                                              colorScheme: colorScheme,
-                                              waypoints: widget.goal.waypoints,
-                                              fieldImage: widget.fieldImage,
-                                              hoveredWaypoint: _hoveredWaypoint,
-                                              selectedWaypoint:
-                                                  _selectedWaypoint,
-                                              prefs: widget.prefs,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Right sidebar: Selected waypoint inspector + Goal settings
-            if (!_sidebarHidden)
-              SizedBox(
-                width: 340,
-                child: Card(
-                  margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-                  elevation: 1,
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
+              for (int i = widget.goal.waypoints.length - 1; i >= 0; i--) {
+                final w = widget.goal.waypoints[i];
+                if (w.isLocked) continue;
+                if (_isNearAnchor(w, pos, anchorR)) {
+                  _dragStartSnapshot = _cloneWaypoints();
+                  _draggingWaypoint = i;
+                  _activePointerId = event.pointer;
+                  _draggingHeading = false;
+                  setState(() => _selectedWaypoint = i);
+                  return;
+                }
+              }
+            },
+            onPointerMove: (event) {
+              if (_draggingWaypoint == null || event.pointer != _activePointerId) {
+                return;
+              }
+              final pos = _globalToField(event.position);
+              if (pos == null ||
+                  _draggingWaypoint! < 0 ||
+                  _draggingWaypoint! >= widget.goal.waypoints.length) {
+                return;
+              }
+              final w = widget.goal.waypoints[_draggingWaypoint!];
+              if (w.isLocked) return;
+              w.anchor = Translation2d(pos.x, pos.y);
+              _notifyChanged();
+            },
+            onPointerUp: (event) {
+              if (event.pointer != _activePointerId) return;
+              if (_draggingWaypoint != null) {
+                if (_dragStartSnapshot != null) {
+                  _recordUndo(_dragStartSnapshot!, _cloneWaypoints());
+                }
+                _draggingWaypoint = null;
+                _activePointerId = null;
+                _draggingHeading = false;
+                _dragStartSnapshot = null;
+                _notifyChanged();
+              }
+            },
+            onPointerCancel: (event) {
+              if (event.pointer != _activePointerId) return;
+              _draggingWaypoint = null;
+              _activePointerId = null;
+              _draggingHeading = false;
+              _dragStartSnapshot = null;
+              setState(() {});
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Goal Settings',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: 'Hide Goal tab',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.visibility_off_rounded),
-                            onPressed: () =>
-                                setState(() => _sidebarHidden = true),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (_selectedWaypoint != null &&
-                          _selectedWaypoint! <
-                              widget.goal.waypoints.length) ...[
-                        _buildSelectedWaypointCard(
-                          widget.goal.waypoints[_selectedWaypoint!],
-                          _selectedWaypoint!,
-                          colorScheme,
+                      Icon(Icons.touch_app_rounded,
+                          size: 18, color: colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Click empty field to place waypoint • Scroll to adjust tolerance • Drag anchor or heading handle • Right-click waypoint to delete',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        const Divider(height: 24),
-                      ],
-                      _buildStoreDropdown(
-                        label: 'Command',
-                        noneLabel: 'No Command',
-                        currentValue: widget.goal.command,
-                        options: CommandsStore.commands,
-                        onChanged: (val) {
-                          widget.goal.command = val ?? '';
-                          _notifyChanged();
-                        },
                       ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Command-Based Goal'),
-                        value: widget.goal.commandBasedGoal,
-                        onChanged: (val) {
-                          widget.goal.commandBasedGoal = val;
-                          _notifyChanged();
-                        },
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Finish When Drive Finishes'),
-                        value: widget.goal.finishWhenDriveFinishes,
-                        onChanged: (val) {
-                          widget.goal.finishWhenDriveFinishes = val;
-                          _notifyChanged();
-                        },
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('With Success Condition'),
-                        value: widget.goal.withSuccessCondition,
-                        onChanged: (val) {
-                          widget.goal.withSuccessCondition = val;
-                          _notifyChanged();
-                        },
-                      ),
-                      if (widget.goal.withSuccessCondition) ...[
-                        _buildStoreDropdown(
-                          label: 'Success Condition',
-                          noneLabel: 'No Trigger',
-                          currentValue: widget.goal.successCondition,
-                          options:
-                              TriggersStore.triggers.map((t) => t.name).toList(),
-                          onChanged: (val) {
-                            widget.goal.successCondition = val ?? '';
-                            _notifyChanged();
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('With Failure Condition'),
-                        value: widget.goal.withFailiureCondition,
-                        onChanged: (val) {
-                          widget.goal.withFailiureCondition = val;
-                          _notifyChanged();
-                        },
-                      ),
-                      if (widget.goal.withFailiureCondition) ...[
-                        _buildStoreDropdown(
-                          label: 'Failure Condition',
-                          noneLabel: 'No Trigger',
-                          currentValue: widget.goal.failiureCondition,
-                          options:
-                              TriggersStore.triggers.map((t) => t.name).toList(),
-                          onChanged: (val) {
-                            widget.goal.failiureCondition = val ?? '';
-                            _notifyChanged();
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        _buildStoreDropdown(
-                          label: 'Backup Goal',
-                          noneLabel: 'No Backup Goal',
-                          currentValue: widget.goal.backUpGoal,
-                          options: NamedGoalsStore.namedGoals
-                              .map((g) => g.name)
-                              .where((name) => name != widget.goal.name.trim())
-                              .toList(),
-                          onChanged: (val) {
-                            widget.goal.backUpGoal = val ?? '';
-                            _notifyChanged();
-                          },
-                        ),
-                      ],
-                      const Divider(height: 24),
-                      Row(
-                        children: [
-                          Text(
-                            'Waypoints (${widget.goal.waypoints.length})',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const Spacer(),
-                          if (widget.goal.waypoints.isNotEmpty)
-                            TextButton.icon(
-                              onPressed: _clearWaypoints,
-                              icon: const Icon(Icons.delete_sweep_rounded,
-                                  size: 18),
-                              label: const Text('Clear All'),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      for (int i = 0; i < widget.goal.waypoints.length; i++)
-                        _buildWaypointListTile(i, colorScheme),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Center(
+                      child: AspectRatio(
+                        key: _fieldKey,
+                        aspectRatio: widget.fieldImage.defaultSize.width /
+                            widget.fieldImage.defaultSize.height,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final scale = constraints.maxWidth /
+                                widget.fieldImage.defaultSize.width;
+                            final anchorR = _anchorRadiusMeters(scale);
+
+                            return MouseRegion(
+                              onHover: (event) {
+                                final pos =
+                                    _offsetToField(event.localPosition, scale);
+                                int? found;
+                                for (int i = widget.goal.waypoints.length - 1;
+                                    i >= 0;
+                                    i--) {
+                                  final w = widget.goal.waypoints[i];
+                                  if (_isNearAnchor(w, pos, anchorR)) {
+                                    found = i;
+                                    break;
+                                  }
+                                }
+                                if (found != _hoveredWaypoint) {
+                                  setState(() => _hoveredWaypoint = found);
+                                }
+                              },
+                              onExit: (_) {
+                                if (_hoveredWaypoint != null) {
+                                  setState(() => _hoveredWaypoint = null);
+                                }
+                              },
+                              child: GestureDetector(
+                                onTapUp: (details) {
+                                  final pos = _offsetToField(
+                                      details.localPosition, scale);
+
+                                  // Check if tapping an existing waypoint first
+                                  for (int i = widget.goal.waypoints.length - 1;
+                                      i >= 0;
+                                      i--) {
+                                    final w = widget.goal.waypoints[i];
+                                    if (_isNearAnchor(w, pos, anchorR)) {
+                                      setState(() => _selectedWaypoint = i);
+                                      return;
+                                    }
+                                  }
+
+                                  // Otherwise place a new waypoint
+                                  final before = _cloneWaypoints();
+                                  widget.goal.waypoints
+                                      .add(Waypoint(anchor: pos));
+                                  _selectedWaypoint =
+                                      widget.goal.waypoints.length - 1;
+                                  _recordUndo(before, _cloneWaypoints());
+                                  _notifyChanged();
+                                },
+                                onSecondaryTapUp: (details) {
+                                  final pos = _offsetToField(
+                                      details.localPosition, scale);
+                                  for (int i = widget.goal.waypoints.length - 1;
+                                      i >= 0;
+                                      i--) {
+                                    if (_isNearAnchor(widget.goal.waypoints[i],
+                                        pos, anchorR)) {
+                                      final before = _cloneWaypoints();
+                                      widget.goal.waypoints.removeAt(i);
+                                      if (_selectedWaypoint == i) {
+                                        _selectedWaypoint = null;
+                                      } else if (_selectedWaypoint != null &&
+                                          _selectedWaypoint! > i) {
+                                        _selectedWaypoint =
+                                            _selectedWaypoint! - 1;
+                                      }
+                                      _recordUndo(before, _cloneWaypoints());
+                                      _notifyChanged();
+                                      return;
+                                    }
+                                  }
+                                },
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Positioned.fill(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: widget.fieldImage.getWidget(),
+                                      ),
+                                    ),
+                                    Positioned.fill(
+                                      child: CustomPaint(
+                                        painter: PathPainter(
+                                          colorScheme: colorScheme,
+                                          waypoints: widget.goal.waypoints,
+                                          fieldImage: widget.fieldImage,
+                                          hoveredWaypoint: _hoveredWaypoint,
+                                          selectedWaypoint: _selectedWaypoint,
+                                          prefs: widget.prefs,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
-        if (_sidebarHidden)
-          Positioned(
-            top: 12,
-            right: 12,
-            child: FloatingActionButton.extended(
-              heroTag: 'showGoalSidebar',
-              onPressed: () => setState(() => _sidebarHidden = false),
-              icon: const Icon(Icons.tune_rounded),
-              label: const Text('Show Goal'),
+        // Right sidebar: Selected waypoint inspector + Goal settings
+        if (!_sidebarHidden)
+          SizedBox(
+            width: 340,
+            child: Card(
+              margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+              elevation: 1,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Goal Settings',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Hide Goal tab',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.visibility_off_rounded),
+                        onPressed: () => setState(() => _sidebarHidden = true),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_selectedWaypoint != null &&
+                      _selectedWaypoint! < widget.goal.waypoints.length) ...[
+                    _buildSelectedWaypointCard(
+                      widget.goal.waypoints[_selectedWaypoint!],
+                      _selectedWaypoint!,
+                      colorScheme,
+                    ),
+                    const Divider(height: 24),
+                  ],
+                  _buildStoreDropdown(
+                    label: 'Command',
+                    noneLabel: 'No Command',
+                    currentValue: widget.goal.command,
+                    options: CommandsStore.commands,
+                    onChanged: (val) {
+                      widget.goal.command = val ?? '';
+                      _notifyChanged();
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Command-Based Goal'),
+                    value: widget.goal.commandBasedGoal,
+                    onChanged: (val) {
+                      widget.goal.commandBasedGoal = val;
+                      _notifyChanged();
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Finish When Drive Finishes'),
+                    value: widget.goal.finishWhenDriveFinishes,
+                    onChanged: (val) {
+                      widget.goal.finishWhenDriveFinishes = val;
+                      _notifyChanged();
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('With Success Condition'),
+                    value: widget.goal.withSuccessCondition,
+                    onChanged: (val) {
+                      widget.goal.withSuccessCondition = val;
+                      _notifyChanged();
+                    },
+                  ),
+                  if (widget.goal.withSuccessCondition) ...[
+                    _buildStoreDropdown(
+                      label: 'Success Condition',
+                      noneLabel: 'No Trigger',
+                      currentValue: widget.goal.successCondition,
+                      options:
+                          TriggersStore.triggers.map((t) => t.name).toList(),
+                      onChanged: (val) {
+                        widget.goal.successCondition = val ?? '';
+                        _notifyChanged();
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('With Failure Condition'),
+                    value: widget.goal.withFailiureCondition,
+                    onChanged: (val) {
+                      widget.goal.withFailiureCondition = val;
+                      _notifyChanged();
+                    },
+                  ),
+                  if (widget.goal.withFailiureCondition) ...[
+                    _buildStoreDropdown(
+                      label: 'Failure Condition',
+                      noneLabel: 'No Trigger',
+                      currentValue: widget.goal.failiureCondition,
+                      options:
+                          TriggersStore.triggers.map((t) => t.name).toList(),
+                      onChanged: (val) {
+                        widget.goal.failiureCondition = val ?? '';
+                        _notifyChanged();
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _buildStoreDropdown(
+                      label: 'Backup Goal',
+                      noneLabel: 'No Backup Goal',
+                      currentValue: widget.goal.backUpGoal,
+                      options: NamedGoalsStore.namedGoals
+                          .map((g) => g.name)
+                          .where((name) => name != widget.goal.name.trim())
+                          .toList(),
+                      onChanged: (val) {
+                        widget.goal.backUpGoal = val ?? '';
+                        _notifyChanged();
+                      },
+                    ),
+                  ],
+                  const Divider(height: 24),
+                  Row(
+                    children: [
+                      Text(
+                        'Waypoints (${widget.goal.waypoints.length})',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const Spacer(),
+                      if (widget.goal.waypoints.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _clearWaypoints,
+                          icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+                          label: const Text('Clear All'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (int i = 0; i < widget.goal.waypoints.length; i++)
+                    _buildWaypointListTile(i, colorScheme),
+                ],
+              ),
             ),
           ),
       ],
@@ -617,6 +616,12 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                 },
               ),
             ),
+            if (_sidebarHidden)
+              TextButton.icon(
+                onPressed: () => setState(() => _sidebarHidden = false),
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                label: const Text('Show Goal'),
+              ),
             IconButton(
               tooltip: 'Refresh Stores from settings.json',
               icon: const Icon(Icons.refresh_rounded),
