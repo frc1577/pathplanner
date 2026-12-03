@@ -309,13 +309,25 @@ class PathPainter extends CustomPainter {
       ..color = colorScheme.secondary.withAlpha(50)
       ..strokeWidth = 1;
 
-    double gridSpacing = PathPainterUtil.metersToPixels(0.5, scale, fieldImage);
+    final double gridSpacing =
+        PathPainterUtil.metersToPixels(0.5, scale, fieldImage);
+    if (gridSpacing <= 0) return;
 
-    for (double x = 0; x <= size.width; x += gridSpacing) {
+    final Offset originPx = PathPainterUtil.pointToPixelOffset(
+      const Translation2d(0, 0),
+      scale,
+      fieldImage,
+    );
+
+    final double firstX =
+        originPx.dx - ((originPx.dx / gridSpacing).floor() * gridSpacing);
+    for (double x = firstX; x <= size.width; x += gridSpacing) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
     }
 
-    for (double y = 0; y <= size.height; y += gridSpacing) {
+    final double firstY =
+        originPx.dy - ((originPx.dy / gridSpacing).floor() * gridSpacing);
+    for (double y = firstY; y <= size.height; y += gridSpacing) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
   }
