@@ -868,6 +868,58 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
           children: [
             Expanded(
               child: TextFormField(
+                key: ValueKey('wp_${index}_x_${w.anchor.x}'),
+                initialValue: w.anchor.x.toStringAsFixed(2),
+                enabled: !w.isLocked,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: const InputDecoration(
+                  labelText: 'X (m)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onFieldSubmitted: (val) {
+                  final parsed = double.tryParse(val);
+                  if (parsed != null) {
+                    final before = _cloneWaypoints();
+                    w.anchor = Translation2d(parsed, w.anchor.y);
+                    _recordUndo(before, _cloneWaypoints());
+                    _notifyChanged();
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('wp_${index}_y_${w.anchor.y}'),
+                initialValue: w.anchor.y.toStringAsFixed(2),
+                enabled: !w.isLocked,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: const InputDecoration(
+                  labelText: 'Y (m)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onFieldSubmitted: (val) {
+                  final parsed = double.tryParse(val);
+                  if (parsed != null) {
+                    final before = _cloneWaypoints();
+                    w.anchor = Translation2d(w.anchor.x, parsed);
+                    _recordUndo(before, _cloneWaypoints());
+                    _notifyChanged();
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
                 key: ValueKey('wp_${index}_tolM_${w.toleranceM}'),
                 initialValue: w.toleranceM.toString(),
                 enabled: !w.isLocked,
