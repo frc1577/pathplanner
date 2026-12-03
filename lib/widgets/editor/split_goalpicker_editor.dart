@@ -45,6 +45,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
   final MultiSplitViewController _controller = MultiSplitViewController();
   int? _hoveredGoalIndex;
   late bool _treeOnRight;
+  bool _panelHidden = false;
 
   bool _hoveringStartPose = false;
   bool _hoveringStartHeading = false;
@@ -68,11 +69,11 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     _controller.areas = [
       Area(
         weight: _treeOnRight ? (1.0 - treeWeight) : treeWeight,
-        minimalWeight: 0.4,
+        minimalWeight: 0.2,
       ),
       Area(
         weight: _treeOnRight ? treeWeight : (1.0 - treeWeight),
-        minimalWeight: 0.4,
+        minimalWeight: 0.2,
       ),
     ];
 
@@ -331,30 +332,43 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     return Stack(
       children: [
         fieldViewer,
-        MultiSplitViewTheme(
-          data: MultiSplitViewThemeData(
-            dividerPainter: DividerPainters.grooved1(
-              color: colorScheme.surfaceContainerHighest,
-              highlightedColor: colorScheme.primary,
+        if (_panelHidden)
+          Positioned(
+            top: 12,
+            right: _treeOnRight ? 12 : null,
+            left: _treeOnRight ? null : 12,
+            child: FloatingActionButton.extended(
+              heroTag: 'showGoalPickerPanel',
+              onPressed: () => setState(() => _panelHidden = false),
+              icon: const Icon(Icons.flag_rounded),
+              label: const Text('Show GoalPicker'),
+            ),
+          )
+        else
+          MultiSplitViewTheme(
+            data: MultiSplitViewThemeData(
+              dividerPainter: DividerPainters.grooved1(
+                color: colorScheme.surfaceContainerHighest,
+                highlightedColor: colorScheme.primary,
+              ),
+            ),
+            child: MultiSplitView(
+              axis: Axis.horizontal,
+              controller: _controller,
+              onWeightChange: () {
+                double? newWeight = _treeOnRight
+                    ? _controller.areas[1].weight
+                    : _controller.areas[0].weight;
+                widget.prefs
+                    .setDouble(PrefsKeys.editorTreeWeight, newWeight ?? 0.5);
+              },
+              children: [
+                if (_treeOnRight) const IgnorePointer(child: SizedBox.expand()),
+                treePanel,
+                if (!_treeOnRight) const IgnorePointer(child: SizedBox.expand()),
+              ],
             ),
           ),
-          child: MultiSplitView(
-            axis: Axis.horizontal,
-            controller: _controller,
-            onWeightChange: () {
-              double? newWeight = _treeOnRight
-                  ? _controller.areas[1].weight
-                  : _controller.areas[0].weight;
-              widget.prefs
-                  .setDouble(PrefsKeys.editorTreeWeight, newWeight ?? 0.5);
-            },
-            children: [
-              if (_treeOnRight) const IgnorePointer(child: SizedBox.expand()),
-              treePanel,
-              if (!_treeOnRight) const IgnorePointer(child: SizedBox.expand()),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -363,18 +377,28 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header with side-swap button
+        // Header with hide and side-swap buttons
         Row(
           children: [
             Icon(Icons.flag_rounded, color: colorScheme.primary),
             const SizedBox(width: 8),
-            Text(
-              'GoalPicker Configuration',
-              style: Theme.of(context).textTheme.titleMedium,
+            Expanded(
+              child: Text(
+                'GoalPicker Configuration',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
-            const Spacer(),
+            IconButton(
+              tooltip: 'Hide GoalPicker tab',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.visibility_off_rounded),
+              onPressed: () => setState(() => _panelHidden = true),
+            ),
             IconButton(
               tooltip: 'Move panel to other side',
+              visualDensity: VisualDensity.compact,
               icon: Icon(
                 _treeOnRight
                     ? Icons.align_horizontal_left_rounded
@@ -400,12 +424,17 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
               children: [
                 Text(
                   'Start Pose (or drag on field)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 8),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Expanded(
+                    SizedBox(
+                      width: 88,
                       child: TextField(
                         controller: _startXController,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -431,8 +460,8 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                         },
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
+                    SizedBox(
+                      width: 88,
                       child: TextField(
                         controller: _startYController,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -458,8 +487,8 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                         },
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
+                    SizedBox(
+                      width: 96,
                       child: TextField(
                         controller: _startRotController,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -495,11 +524,14 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
         // Goals List Header + Add Buttons
         Row(
           children: [
-            Text(
-              'Goals (${widget.goalPicker.goals.length})',
-              style: Theme.of(context).textTheme.titleSmall,
+            Expanded(
+              child: Text(
+                'Goals (${widget.goalPicker.goals.length})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
             ),
-            const Spacer(),
             if (widget.allGoals.isNotEmpty)
               PopupMenuButton<Goal>(
                 tooltip: 'Add existing goal',
@@ -521,6 +553,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
               ),
             IconButton(
               tooltip: 'Add new goal',
+              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.add_rounded),
               onPressed: () {
                 final before = _cloneGoals();
@@ -570,6 +603,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                     final displayName = goal.name.isNotEmpty
                         ? goal.name
                         : 'Goal ${index + 1}';
+                    final backupName = goal.backUpGoal.trim();
 
                     return MouseRegion(
                       key: ValueKey('goal_item_$index'),
@@ -585,62 +619,130 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                         color: _hoveredGoalIndex == index
                             ? colorScheme.primaryContainer.withAlpha(110)
                             : colorScheme.surfaceContainerHighest.withAlpha(70),
-                        child: ListTile(
-                          leading: ReorderableDragStartListener(
-                            index: index,
-                            child: const Icon(Icons.drag_handle_rounded),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
                           ),
-                          title: Text(displayName),
-                          subtitle: Text(
-                            '${goal.waypoints.length} waypoint${goal.waypoints.length == 1 ? '' : 's'}'
-                            '${goal.command.isNotEmpty ? ' • Cmd: ${goal.command}' : ''}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
+                          child: Row(
                             children: [
-                              if (widget.onEditGoalPressed != null)
-                                IconButton(
-                                  tooltip: 'Edit Goal Waypoints',
-                                  icon: const Icon(Icons.edit_rounded, size: 18),
-                                  onPressed: () =>
-                                      widget.onEditGoalPressed!(goal),
+                              ReorderableDragStartListener(
+                                index: index,
+                                child: const Padding(
+                                  padding: EdgeInsets.only(right: 6),
+                                  child: Icon(Icons.drag_handle_rounded),
                                 ),
-                              IconButton(
-                                tooltip: 'Duplicate Goal',
-                                icon: const Icon(Icons.copy_rounded, size: 18),
-                                onPressed: () {
-                                  final before = _cloneGoals();
-                                  final copy = goal.clone();
-                                  if (copy.name.isNotEmpty) {
-                                    copy.name = 'Copy of ${copy.name}';
-                                  }
-                                  widget.onPromoteGoalToProject?.call(copy);
-                                  widget.goalPicker.goals
-                                      .insert(index + 1, copy);
-                                  if (!widget.allGoals
-                                      .any((g) => g.name == copy.name)) {
-                                    widget.allGoals.add(copy.clone());
-                                  }
-                                  _recordGoalsChange(before, _cloneGoals());
-                                  widget.onGoalPickerChanged?.call();
-                                  setState(() {});
-                                },
                               ),
-                              IconButton(
-                                tooltip: 'Remove Goal',
-                                icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18),
-                                onPressed: () {
-                                  final before = _cloneGoals();
-                                  widget.goalPicker.goals.removeAt(index);
-                                  if (_hoveredGoalIndex == index) {
-                                    _hoveredGoalIndex = null;
-                                  }
-                                  _recordGoalsChange(before, _cloneGoals());
-                                  widget.onGoalPickerChanged?.call();
-                                  setState(() {});
-                                },
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${goal.waypoints.length} waypoint${goal.waypoints.length == 1 ? '' : 's'}'
+                                      '${goal.command.isNotEmpty ? ' • Cmd: ${goal.command}' : ''}'
+                                      '${backupName.isNotEmpty ? ' • Backup: $backupName' : ''}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Wrap(
+                                spacing: 0,
+                                runSpacing: 0,
+                                children: [
+                                  if (widget.onEditGoalPressed != null)
+                                    IconButton(
+                                      tooltip: 'Edit Goal Waypoints',
+                                      visualDensity: VisualDensity.compact,
+                                      style: IconButton.styleFrom(
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 26,
+                                        minHeight: 26,
+                                      ),
+                                      icon: const Icon(Icons.edit_rounded,
+                                          size: 16),
+                                      onPressed: () =>
+                                          widget.onEditGoalPressed!(goal),
+                                    ),
+                                  IconButton(
+                                    tooltip: 'Duplicate Goal',
+                                    visualDensity: VisualDensity.compact,
+                                    style: IconButton.styleFrom(
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 26,
+                                      minHeight: 26,
+                                    ),
+                                    icon:
+                                        const Icon(Icons.copy_rounded, size: 16),
+                                    onPressed: () {
+                                      final before = _cloneGoals();
+                                      final copy = goal.clone();
+                                      if (copy.name.isNotEmpty) {
+                                        copy.name = 'Copy of ${copy.name}';
+                                      }
+                                      widget.onPromoteGoalToProject
+                                          ?.call(copy);
+                                      widget.goalPicker.goals
+                                          .insert(index + 1, copy);
+                                      if (!widget.allGoals
+                                          .any((g) => g.name == copy.name)) {
+                                        widget.allGoals.add(copy.clone());
+                                      }
+                                      _recordGoalsChange(before, _cloneGoals());
+                                      widget.onGoalPickerChanged?.call();
+                                      setState(() {});
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Remove Goal',
+                                    visualDensity: VisualDensity.compact,
+                                    style: IconButton.styleFrom(
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 26,
+                                      minHeight: 26,
+                                    ),
+                                    icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 16),
+                                    onPressed: () {
+                                      final before = _cloneGoals();
+                                      widget.goalPicker.goals.removeAt(index);
+                                      if (_hoveredGoalIndex == index) {
+                                        _hoveredGoalIndex = null;
+                                      }
+                                      _recordGoalsChange(before, _cloneGoals());
+                                      widget.onGoalPickerChanged?.call();
+                                      setState(() {});
+                                    },
+                                  ),
+                                ],
                               ),
                             ],
                           ),
