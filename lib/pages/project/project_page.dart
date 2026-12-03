@@ -325,7 +325,7 @@ class _ProjectPageState extends State<ProjectPage> {
           goal: Goal(
             name: 'Example Goal',
             waypoints: [
-              Waypoint(anchor: const Translation2d(4.0, 6.0)),
+              Waypoint(anchor: const Translation2d(0, 0)),
             ],
           ),
         );
@@ -734,7 +734,7 @@ class _ProjectPageState extends State<ProjectPage> {
       goal: Goal(
         name: name,
         waypoints: [
-          Waypoint(anchor: const Translation2d(4.0, 6.0)),
+          Waypoint(anchor: const Translation2d(0, 0)),
         ],
       ),
       folder: _goalFolder,
@@ -1037,7 +1037,7 @@ void _openGoal(_GoalEntry entry) async {
           Goal(
             name: 'Goal 1',
             waypoints: [
-              Waypoint(anchor: const Translation2d(4.0, 6.0)),
+              Waypoint(anchor: const Translation2d(0, 0)),
             ],
           ),
         ],

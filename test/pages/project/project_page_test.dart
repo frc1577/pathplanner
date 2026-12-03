@@ -293,7 +293,7 @@ void main() {
       goals: [
         Goal(
           name: 'g1',
-          waypoints: [Waypoint(anchor: const Translation2d(4.0, 6.0))],
+          waypoints: [Waypoint(anchor: const Translation2d(0, 0))],
         ),
       ],
     );
