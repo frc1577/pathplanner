@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/services/global_waypoints_service.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/services/stores_Service.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
@@ -57,7 +58,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   int? _hoveredWaypoint;
   int? _draggingWaypoint;
   int? _activePointerId;
-  bool _draggingHeading = false;
   bool _sidebarHidden = false;
   late bool _showGrid;
   late bool _snapToGrid;
@@ -66,6 +66,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   List<Waypoint>? _scrollStartSnapshot;
   Timer? _scrollUndoTimer;
   late String _lastKnownName;
+  late final GlobalWaypointLiveListener _globalWaypointListener;
+  bool _applyingExternalGlobalUpdate = false;
 
   @override
   void initState() {
@@ -75,14 +77,288 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     _snapToGrid = widget.prefs.getBool(_snapToGridPrefKey) ?? false;
     final savedDeg = widget.prefs.getInt(_viewRotationPrefKey) ?? 0;
     _viewQuarterTurns = ((savedDeg ~/ 90) % 4 + 4) % 4;
+
+    _globalWaypointListener = _handleGlobalWaypointLiveUpdate;
+    GlobalWaypointsService.addLiveListener(_globalWaypointListener);
+    GlobalWaypointsService.revision.addListener(_onGlobalRevisionChanged);
+    _syncLinkedWaypointsFromService();
   }
 
   @override
   void dispose() {
+    GlobalWaypointsService.removeLiveListener(_globalWaypointListener);
+    GlobalWaypointsService.revision.removeListener(_onGlobalRevisionChanged);
     _canvasFocusNode.dispose();
     _scrollUndoTimer?.cancel();
     _flushScrollUndo();
     super.dispose();
+  }
+
+  void _onGlobalRevisionChanged() {
+    if (!mounted || _applyingExternalGlobalUpdate) return;
+    _applyingExternalGlobalUpdate = true;
+    try {
+      _syncLinkedWaypointsFromService();
+      setState(() {});
+    } finally {
+      _applyingExternalGlobalUpdate = false;
+    }
+  }
+
+  void _syncLinkedWaypointsFromService() {
+    for (final wp in widget.goal.waypoints) {
+      final entry = _findMatchingGlobalEntry(wp);
+      if (entry != null) {
+        _copyGlobalEntryIntoWaypoint(wp, entry);
+      }
+    }
+  }
+
+  GlobalWaypointEntry? _findMatchingGlobalEntry(Waypoint wp) {
+    final name = wp.globalWaypointName?.trim();
+    if (name == null || name.isEmpty) return null;
+    return GlobalWaypointsService.getByName(name);
+  }
+
+  bool _copyGlobalEntryIntoWaypoint(
+    Waypoint wp,
+    GlobalWaypointEntry entry, {
+    String? previousName,
+  }) {
+    final wpNameLower = wp.globalWaypointName?.trim().toLowerCase();
+    final matchesName = wpNameLower != null &&
+        wpNameLower.isNotEmpty &&
+        (wpNameLower == entry.name.trim().toLowerCase() ||
+            (previousName != null &&
+                previousName.trim().isNotEmpty &&
+                wpNameLower == previousName.trim().toLowerCase()));
+
+    if (!matchesName) return false;
+
+    final nameChanged = wp.globalWaypointName != entry.name;
+    final anchorChanged = wp.anchor != entry.waypoint.anchor;
+    final tolMChanged = wp.toleranceM != entry.waypoint.toleranceM;
+    final tolDegChanged = wp.toleranceDeg != entry.waypoint.toleranceDeg;
+    final headingChanged = wp.headingStratName != entry.waypoint.headingStratName;
+    final controllerChanged =
+        wp.controllerSettingName != entry.waypoint.controllerSettingName;
+    final lockChanged = wp.isLocked != entry.waypoint.isLocked;
+
+    wp.globalWaypointName = entry.name;
+    wp.anchor = entry.waypoint.anchor;
+    wp.toleranceM = entry.waypoint.toleranceM;
+    wp.toleranceDeg = entry.waypoint.toleranceDeg;
+    wp.headingStratName = entry.waypoint.headingStratName;
+    wp.controllerSettingName = entry.waypoint.controllerSettingName;
+    wp.isLocked = entry.waypoint.isLocked;
+
+    return nameChanged ||
+        anchorChanged ||
+        tolMChanged ||
+        tolDegChanged ||
+        headingChanged ||
+        controllerChanged ||
+        lockChanged;
+  }
+
+  void _handleGlobalWaypointLiveUpdate(
+    GlobalWaypointEntry entry, {
+    String? previousName,
+  }) {
+    if (_applyingExternalGlobalUpdate) return;
+    _applyingExternalGlobalUpdate = true;
+    try {
+      for (final wp in widget.goal.waypoints) {
+        _copyGlobalEntryIntoWaypoint(wp, entry, previousName: previousName);
+      }
+      widget.onGoalChanged?.call();
+      if (mounted) {
+        setState(() {});
+      }
+    } finally {
+      _applyingExternalGlobalUpdate = false;
+    }
+  }
+
+  void _propagateWaypointIfGlobal(Waypoint wp) {
+    final name = wp.globalWaypointName?.trim();
+    if (name == null || name.isEmpty) return;
+    final entry = GlobalWaypointsService.getByName(name);
+    unawaited(
+      GlobalWaypointsService.upsertAndPropagate(
+        name: entry?.name ?? name,
+        previousName: null,
+        waypoint: wp,
+      ),
+    );
+  }
+
+  void _propagateAnyGlobalWaypointsInList(List<Waypoint> list) {
+    for (final wp in list) {
+      _propagateWaypointIfGlobal(wp);
+    }
+  }
+
+  Future<void> _insertGlobalWaypoint(GlobalWaypointEntry entry) async {
+    final before = _cloneWaypoints();
+    final wp = entry.waypoint.clone();
+    wp.globalWaypointName = entry.name;
+    widget.goal.waypoints.add(wp);
+    _selectedWaypoint = widget.goal.waypoints.length - 1;
+    _recordUndo(before, _cloneWaypoints());
+    _notifyChanged(propagateGlobal: false);
+  }
+
+  Future<void> _showInsertGlobalWaypointDialog() async {
+    final globals = GlobalWaypointsService.allWaypoints;
+    if (!mounted) return;
+    if (globals.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No global waypoints yet. Select a waypoint and tap "Make Global" to create one.',
+          ),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final chosen = await showDialog<GlobalWaypointEntry>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Insert Global Waypoint'),
+        children: [
+          for (final g in globals)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, g),
+              child: Row(
+                children: [
+                  const Icon(Icons.public_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(g.name)),
+                  Text(
+                    '(${g.waypoint.anchor.x.toStringAsFixed(2)}, ${g.waypoint.anchor.y.toStringAsFixed(2)})',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (chosen != null) {
+      await _insertGlobalWaypoint(chosen);
+    }
+  }
+
+  Future<void> _saveWaypointAsGlobal(Waypoint w, int index) async {
+    final existingEntry = _findMatchingGlobalEntry(w);
+    final previousName = existingEntry?.name ?? w.globalWaypointName;
+    final controller = TextEditingController(
+      text: previousName ?? 'Global Waypoint ${index + 1}',
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          existingEntry != null
+              ? 'Update Global Waypoint'
+              : 'Save as Global Waypoint',
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Global Waypoint Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+
+    if (name == null || name.isEmpty) return;
+
+    final entry = await GlobalWaypointsService.upsertAndPropagate(
+      name: name,
+      previousName: previousName,
+      waypoint: w,
+    );
+    w.globalWaypointName = entry.name;
+    if (index >= 0 && index < widget.goal.waypoints.length) {
+      widget.goal.waypoints[index].globalWaypointName = entry.name;
+    }
+
+    _notifyChanged(propagateGlobal: false);
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _renameGlobalWaypoint(
+    Waypoint w,
+    GlobalWaypointEntry entry,
+  ) async {
+    final oldName = entry.name;
+    final controller = TextEditingController(text: oldName);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename Global Waypoint'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'New Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+
+    if (newName == null ||
+        newName.isEmpty ||
+        newName.toLowerCase() == oldName.toLowerCase()) {
+      return;
+    }
+
+    final updated = await GlobalWaypointsService.upsertAndPropagate(
+      name: newName,
+      previousName: oldName,
+      waypoint: w,
+    );
+
+    final oldLower = oldName.trim().toLowerCase();
+    final newLower = updated.name.trim().toLowerCase();
+    for (final item in widget.goal.waypoints) {
+      final refLower = item.globalWaypointName?.trim().toLowerCase();
+      if (refLower == oldLower || refLower == newLower) {
+        item.globalWaypointName = updated.name;
+      }
+    }
+    w.globalWaypointName = updated.name;
+
+    _notifyChanged(propagateGlobal: false);
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   double get _viewRotationRadians => _viewQuarterTurns * (pi / 2);
@@ -130,7 +406,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
       return KeyEventResult.ignored;
     }
 
-    // Do not intercept arrow keys while typing inside a text field
     final primaryFocus = FocusManager.instance.primaryFocus;
     if (primaryFocus != null &&
         primaryFocus != _canvasFocusNode &&
@@ -183,7 +458,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
 
     waypoint.anchor = nextPos;
     _recordUndo(before, _cloneWaypoints());
-    _notifyChanged();
+    _notifyChanged(changedWaypoint: waypoint);
     return KeyEventResult.handled;
   }
 
@@ -244,7 +519,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     final waypoint = widget.goal.waypoints[targetIndex];
     if (waypoint.isLocked) return;
 
-    // Scrolling up (negative dy) increases tolerance; scrolling down decreases it
     final double direction = event.scrollDelta.dy < 0 ? 1.0 : -1.0;
     final double nextTolerance =
         max(0.0, waypoint.toleranceM + direction * _toleranceStepMeters);
@@ -255,7 +529,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
 
     _scrollStartSnapshot ??= _cloneWaypoints();
     waypoint.toleranceM = roundedTolerance;
-    _notifyChanged();
+    _notifyChanged(changedWaypoint: waypoint);
 
     _scrollUndoTimer?.cancel();
     _scrollUndoTimer = Timer(const Duration(milliseconds: 250), _flushScrollUndo);
@@ -279,13 +553,26 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     widget.onRenamed(clean);
   }
 
-  void _notifyChanged({String? previousName}) {
+  void _notifyChanged({
+    String? previousName,
+    Waypoint? changedWaypoint,
+    bool propagateGlobal = true,
+  }) {
+    if (propagateGlobal && !_applyingExternalGlobalUpdate) {
+      if (changedWaypoint != null) {
+        _propagateWaypointIfGlobal(changedWaypoint);
+      } else {
+        _propagateAnyGlobalWaypointsInList(widget.goal.waypoints);
+      }
+    }
     final prev = (previousName ?? _lastKnownName).trim();
     final current = widget.goal.name.trim();
     _lastKnownName = current;
-    GoalPickerSyncService.syncGoalAcrossPickersAndSave(
-      updatedGoal: widget.goal,
-      previousName: prev,
+    unawaited(
+      GoalPickerSyncService.syncGoalAcrossPickersAndSave(
+        updatedGoal: widget.goal,
+        previousName: prev,
+      ),
     );
     widget.onGoalChanged?.call();
     if (mounted) {
@@ -299,7 +586,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     );
     if (!mounted) return;
     if (ok) {
-      _notifyChanged();
+      _notifyChanged(propagateGlobal: false);
     } else {
       setState(() {});
     }
@@ -343,7 +630,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     }
 
     _recordUndo(before, _cloneWaypoints());
-    _notifyChanged();
+    _notifyChanged(propagateGlobal: false);
   }
 
   void _recordUndo(List<Waypoint> before, List<Waypoint> after) {
@@ -353,11 +640,15 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
         () {
           widget.goal.waypoints = [for (final w in after) w.clone()];
           _clampSelection();
+          // Undo/redo can restore linked waypoint data, so sync the restored
+          // state back to the global waypoint service as well.
           _notifyChanged();
         },
         (oldValue) {
           widget.goal.waypoints = [for (final w in oldValue) w.clone()];
           _clampSelection();
+          // Undo/redo can restore linked waypoint data, so sync the restored
+          // state back to the global waypoint service as well.
           _notifyChanged();
         },
       ),
@@ -388,14 +679,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     return (w.anchor - pos).norm <= radius;
   }
 
-  void _clearWaypoints() {
-    final before = _cloneWaypoints();
-    widget.goal.waypoints.clear();
-    _selectedWaypoint = null;
-    _recordUndo(before, _cloneWaypoints());
-    _notifyChanged();
-  }
-
   Widget _buildSelectedWaypointCard(
     Waypoint w,
     int index,
@@ -405,17 +688,33 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
         ControllerSettingsStore.settings.map((e) => e.name).toList();
     final headingStrats =
         HeadingStratsStore.headingStrats.map((e) => e.name).toList();
+    final linkedGlobal = _findMatchingGlobalEntry(w);
+    final displayGlobalName = linkedGlobal?.name ??
+        ((w.globalWaypointName?.trim().isNotEmpty ?? false)
+            ? w.globalWaypointName!.trim()
+            : null);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Text(
-              'Waypoint ${index + 1}',
-              style: Theme.of(context).textTheme.titleMedium,
+            Expanded(
+              child: Text(
+                displayGlobalName != null
+                    ? 'Waypoint ${index + 1} • $displayGlobalName'
+                    : 'Waypoint ${index + 1}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
-            const Spacer(),
+            if (linkedGlobal == null && displayGlobalName == null)
+              TextButton.icon(
+                onPressed: () => _saveWaypointAsGlobal(w, index),
+                icon: const Icon(Icons.public_rounded, size: 16),
+                label: const Text('Make Global'),
+              ),
             IconButton(
               tooltip: w.isLocked ? 'Unlock Waypoint' : 'Lock Waypoint',
               icon: Icon(
@@ -424,11 +723,49 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                 final before = _cloneWaypoints();
                 w.isLocked = !w.isLocked;
                 _recordUndo(before, _cloneWaypoints());
-                _notifyChanged();
+                _notifyChanged(changedWaypoint: w);
               },
             ),
           ],
         ),
+        if (displayGlobalName != null) ...[
+          Row(
+            children: [
+              Icon(Icons.link_rounded, size: 16, color: colorScheme.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Auto-syncs: $displayGlobalName',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Rename Global Waypoint',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_rounded, size: 16),
+                onPressed: () => _renameGlobalWaypoint(
+                  w,
+                  linkedGlobal ??
+                      GlobalWaypointEntry(
+                        name: displayGlobalName,
+                        waypoint: w,
+                      ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  final before = _cloneWaypoints();
+                  w.globalWaypointName = null;
+                  _recordUndo(before, _cloneWaypoints());
+                  _notifyChanged(propagateGlobal: false);
+                },
+                child: const Text('Unlink'),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 8),
         Row(
           children: [
@@ -450,7 +787,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     final before = _cloneWaypoints();
                     w.anchor = Translation2d(parsed, w.anchor.y);
                     _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
+                    _notifyChanged(changedWaypoint: w);
                   }
                 },
               ),
@@ -474,7 +811,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     final before = _cloneWaypoints();
                     w.anchor = Translation2d(w.anchor.x, parsed);
                     _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
+                    _notifyChanged(changedWaypoint: w);
                   }
                 },
               ),
@@ -502,7 +839,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     final before = _cloneWaypoints();
                     w.toleranceM = parsed;
                     _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
+                    _notifyChanged(changedWaypoint: w);
                   }
                 },
               ),
@@ -526,7 +863,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     final before = _cloneWaypoints();
                     w.toleranceDeg = parsed;
                     _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
+                    _notifyChanged(changedWaypoint: w);
                   }
                 },
               ),
@@ -554,7 +891,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                   final before = _cloneWaypoints();
                   w.controllerSettingName = val;
                   _recordUndo(before, _cloneWaypoints());
-                  _notifyChanged();
+                  _notifyChanged(changedWaypoint: w);
                 },
         ),
         const SizedBox(height: 8),
@@ -578,7 +915,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                   final before = _cloneWaypoints();
                   w.headingStratName = val;
                   _recordUndo(before, _cloneWaypoints());
-                  _notifyChanged();
+                  _notifyChanged(changedWaypoint: w);
                 },
         ),
       ],
@@ -629,8 +966,14 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     final isSelected = _selectedWaypoint == index;
     final canMoveUp = index > 0;
     final canMoveDown = index < widget.goal.waypoints.length - 1;
+    final linkedGlobal = _findMatchingGlobalEntry(w);
+    final displayGlobalName = linkedGlobal?.name ??
+        ((w.globalWaypointName?.trim().isNotEmpty ?? false)
+            ? w.globalWaypointName!.trim()
+            : null);
 
     return Card(
+      key: ValueKey('wp_tile_${index}_${displayGlobalName ?? ''}'),
       elevation: 0,
       color: isSelected
           ? colorScheme.primaryContainer.withAlpha(120)
@@ -644,7 +987,9 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
           setState(() => _selectedWaypoint = index);
         },
         title: Text(
-          '#${index + 1}  (${w.anchor.x.toStringAsFixed(2)}, ${w.anchor.y.toStringAsFixed(2)})',
+          displayGlobalName != null
+              ? '#${index + 1} [$displayGlobalName] (${w.anchor.x.toStringAsFixed(2)}, ${w.anchor.y.toStringAsFixed(2)})'
+              : '#${index + 1}  (${w.anchor.x.toStringAsFixed(2)}, ${w.anchor.y.toStringAsFixed(2)})',
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -677,12 +1022,52 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                   _selectedWaypoint = _selectedWaypoint! - 1;
                 }
                 _recordUndo(before, _cloneWaypoints());
-                _notifyChanged();
+                _notifyChanged(propagateGlobal: false);
               },
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildWaypointsSection(ColorScheme colorScheme) {
+    return ValueListenableBuilder<int>(
+      valueListenable: GlobalWaypointsService.revision,
+      builder: (context, rev, _) {
+        return Column(
+          key: ValueKey('global_waypoints_rev_$rev'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_selectedWaypoint != null &&
+                _selectedWaypoint! < widget.goal.waypoints.length) ...[
+              _buildSelectedWaypointCard(
+                widget.goal.waypoints[_selectedWaypoint!],
+                _selectedWaypoint!,
+                colorScheme,
+              ),
+              const Divider(height: 24),
+            ],
+            Row(
+              children: [
+                Text(
+                  'Waypoints (${widget.goal.waypoints.length})',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: _showInsertGlobalWaypointDialog,
+                  icon: const Icon(Icons.public_rounded, size: 18),
+                  label: const Text('Insert Global'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (int i = 0; i < widget.goal.waypoints.length; i++)
+              _buildWaypointListTile(i, colorScheme),
+          ],
+        );
+      },
     );
   }
 
@@ -696,7 +1081,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
       onKeyEvent: _handleKeyEvent,
       child: Row(
         children: [
-          // Field canvas
           Expanded(
             flex: 3,
             child: Listener(
@@ -719,7 +1103,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                     _dragStartSnapshot = _cloneWaypoints();
                     _draggingWaypoint = i;
                     _activePointerId = event.pointer;
-                    _draggingHeading = false;
                     setState(() => _selectedWaypoint = i);
                     return;
                   }
@@ -740,26 +1123,28 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                 if (w.isLocked) return;
                 final snapped = _applyGridSnap(pos);
                 w.anchor = Translation2d(snapped.x, snapped.y);
-                _notifyChanged();
+                _notifyChanged(changedWaypoint: w);
               },
               onPointerUp: (event) {
                 if (event.pointer != _activePointerId) return;
                 if (_draggingWaypoint != null) {
+                  final draggedWp = (_draggingWaypoint! >= 0 &&
+                          _draggingWaypoint! < widget.goal.waypoints.length)
+                      ? widget.goal.waypoints[_draggingWaypoint!]
+                      : null;
                   if (_dragStartSnapshot != null) {
                     _recordUndo(_dragStartSnapshot!, _cloneWaypoints());
                   }
                   _draggingWaypoint = null;
                   _activePointerId = null;
-                  _draggingHeading = false;
                   _dragStartSnapshot = null;
-                  _notifyChanged();
+                  _notifyChanged(changedWaypoint: draggedWp);
                 }
               },
               onPointerCancel: (event) {
                 if (event.pointer != _activePointerId) return;
                 _draggingWaypoint = null;
                 _activePointerId = null;
-                _draggingHeading = false;
                 _dragStartSnapshot = null;
                 setState(() {});
               },
@@ -856,7 +1241,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                     final pos =
                                         _offsetToField(unrotatedPos, scale);
 
-                                    // Check if tapping an existing waypoint first
                                     for (int i =
                                             widget.goal.waypoints.length - 1;
                                         i >= 0;
@@ -868,7 +1252,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                       }
                                     }
 
-                                    // Otherwise place a new waypoint
                                     final snapped = _applyGridSnap(pos);
                                     final before = _cloneWaypoints();
                                     widget.goal.waypoints
@@ -876,7 +1259,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                     _selectedWaypoint =
                                         widget.goal.waypoints.length - 1;
                                     _recordUndo(before, _cloneWaypoints());
-                                    _notifyChanged();
+                                    _notifyChanged(propagateGlobal: false);
                                   },
                                   onSecondaryTapUp: (details) {
                                     final unrotatedPos = _unrotateLocalOffset(
@@ -901,7 +1284,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                               _selectedWaypoint! - 1;
                                         }
                                         _recordUndo(before, _cloneWaypoints());
-                                        _notifyChanged();
+                                        _notifyChanged(propagateGlobal: false);
                                         return;
                                       }
                                     }
@@ -947,7 +1330,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
               ),
             ),
           ),
-          // Right sidebar: Selected waypoint inspector + Goal settings
           if (!_sidebarHidden)
             SizedBox(
               width: 340,
@@ -974,16 +1356,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    if (_selectedWaypoint != null &&
-                        _selectedWaypoint! <
-                            widget.goal.waypoints.length) ...[
-                      _buildSelectedWaypointCard(
-                        widget.goal.waypoints[_selectedWaypoint!],
-                        _selectedWaypoint!,
-                        colorScheme,
-                      ),
-                      const Divider(height: 24),
-                    ],
                     _buildStoreDropdown(
                       label: 'Command',
                       noneLabel: 'No Command',
@@ -991,35 +1363,35 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                       options: CommandsStore.commands,
                       onChanged: (val) {
                         widget.goal.command = val ?? '';
-                        _notifyChanged();
+                        _notifyChanged(propagateGlobal: false);
                       },
                     ),
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Command-Based Goal'),
+                      title: const Text('Command-Based Goal🎮'),
                       value: widget.goal.commandBasedGoal,
                       onChanged: (val) {
                         widget.goal.commandBasedGoal = val;
-                        _notifyChanged();
+                        _notifyChanged(propagateGlobal: false);
                       },
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Finish When Drive Finishes'),
+                      title: const Text('Finish When Drive Finishes🏁'),
                       value: widget.goal.finishWhenDriveFinishes,
                       onChanged: (val) {
                         widget.goal.finishWhenDriveFinishes = val;
-                        _notifyChanged();
+                        _notifyChanged(propagateGlobal: false);
                       },
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('With Success Condition'),
+                      title: const Text('With Success Condition✅'),
                       value: widget.goal.withSuccessCondition,
                       onChanged: (val) {
                         widget.goal.withSuccessCondition = val;
-                        _notifyChanged();
+                        _notifyChanged(propagateGlobal: false);
                       },
                     ),
                     if (widget.goal.withSuccessCondition) ...[
@@ -1031,18 +1403,18 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                             TriggersStore.triggers.map((t) => t.name).toList(),
                         onChanged: (val) {
                           widget.goal.successCondition = val ?? '';
-                          _notifyChanged();
+                          _notifyChanged(propagateGlobal: false);
                         },
                       ),
                       const SizedBox(height: 8),
                     ],
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('With Failure Condition'),
+                      title: const Text('With Failure Condition❌'),
                       value: widget.goal.withFailiureCondition,
                       onChanged: (val) {
                         widget.goal.withFailiureCondition = val;
-                        _notifyChanged();
+                        _notifyChanged(propagateGlobal: false);
                       },
                     ),
                     if (widget.goal.withFailiureCondition) ...[
@@ -1054,7 +1426,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                             TriggersStore.triggers.map((t) => t.name).toList(),
                         onChanged: (val) {
                           widget.goal.failiureCondition = val ?? '';
-                          _notifyChanged();
+                          _notifyChanged(propagateGlobal: false);
                         },
                       ),
                       const SizedBox(height: 8),
@@ -1068,30 +1440,12 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                             .toList(),
                         onChanged: (val) {
                           widget.goal.backUpGoal = val ?? '';
-                          _notifyChanged();
+                          _notifyChanged(propagateGlobal: false);
                         },
                       ),
                     ],
                     const Divider(height: 24),
-                    Row(
-                      children: [
-                        Text(
-                          'Waypoints (${widget.goal.waypoints.length})',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const Spacer(),
-                        if (widget.goal.waypoints.isNotEmpty)
-                          TextButton.icon(
-                            onPressed: _clearWaypoints,
-                            icon: const Icon(Icons.delete_sweep_rounded,
-                                size: 18),
-                            label: const Text('Clear All'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    for (int i = 0; i < widget.goal.waypoints.length; i++)
-                      _buildWaypointListTile(i, colorScheme),
+                    _buildWaypointsSection(colorScheme),
                   ],
                 ),
               ),

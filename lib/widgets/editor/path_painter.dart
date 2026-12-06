@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/robot_features/feature.dart';
+import 'package:pathplanner/services/global_waypoints_service.dart';
 import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/util/prefs.dart';
@@ -34,7 +35,7 @@ class PathPainter extends CustomPainter {
     this.hoveredWaypoint,
     this.selectedWaypoint,
     required this.prefs,
-  }) {
+  }) : super(repaint: GlobalWaypointsService.revision) {
     robotConfig = RobotConfig.fromPrefs(prefs);
     robotRadius = sqrt((robotConfig.bumperSize.width *
                 robotConfig.bumperSize.width) +
@@ -51,6 +52,31 @@ class PathPainter extends CustomPainter {
     }
   }
 
+  /// Resolves a waypoint to its live global [Waypoint] instance if linked to a
+  /// global waypoint, falling back to the local [Waypoint].
+Waypoint _resolveWaypoint(Waypoint wp) {
+    final dynamic dyn = wp;
+    String? globalName;
+    try {
+      globalName = dyn.globalWaypointName as String?;
+    } catch (_) {}
+
+    if (globalName != null && globalName.trim().isNotEmpty) {
+      return GlobalWaypointsService.resolveWaypoint(name: globalName) ?? wp;
+    }
+    return wp;
+  }
+
+  bool _isGlobalWaypoint(Waypoint wp) {
+    final dynamic dyn = wp;
+    String? globalName;
+    try {
+      globalName = dyn.globalWaypointName as String?;
+    } catch (_) {}
+
+    return globalName != null && globalName.trim().isNotEmpty;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     scale = size.width / fieldImage.defaultSize.width;
@@ -63,12 +89,16 @@ class PathPainter extends CustomPainter {
 
     if (waypoints.isEmpty) return;
 
+    final resolvedWaypoints = [
+      for (final wp in waypoints) _resolveWaypoint(wp),
+    ];
+
     if (!simple) {
-      _paintRadius(canvas, scale);
+      _paintRadius(canvas, scale, resolvedWaypoints);
     }
 
     // Paint straight connecting lines between waypoints
-    if (waypoints.length > 1) {
+    if (resolvedWaypoints.length > 1) {
       final linePaint = Paint()
         ..style = PaintingStyle.stroke
         ..color = colorScheme.secondary
@@ -76,12 +106,12 @@ class PathPainter extends CustomPainter {
 
       final path = Path();
       final start = PathPainterUtil.pointToPixelOffset(
-          waypoints.first.anchor, scale, fieldImage);
+          resolvedWaypoints.first.anchor, scale, fieldImage);
       path.moveTo(start.dx, start.dy);
 
-      for (int i = 1; i < waypoints.length; i++) {
+      for (int i = 1; i < resolvedWaypoints.length; i++) {
         final pos = PathPainterUtil.pointToPixelOffset(
-            waypoints[i].anchor, scale, fieldImage);
+            resolvedWaypoints[i].anchor, scale, fieldImage);
         path.lineTo(pos.dx, pos.dy);
       }
 
@@ -90,7 +120,7 @@ class PathPainter extends CustomPainter {
 
     // Paint start and end robot outlines
     PathPainterUtil.paintRobotOutline(
-      Pose2d(waypoints.first.anchor, new Rotation2d()),
+      Pose2d(resolvedWaypoints.first.anchor, new Rotation2d()),
       fieldImage,
       robotConfig.bumperSize,
       robotConfig.bumperOffset,
@@ -101,9 +131,9 @@ class PathPainter extends CustomPainter {
       robotFeatures,
     );
 
-    if (waypoints.length > 1) {
+    if (resolvedWaypoints.length > 1) {
       PathPainterUtil.paintRobotOutline(
-        Pose2d(waypoints.last.anchor, new Rotation2d()),
+        Pose2d(resolvedWaypoints.last.anchor, new Rotation2d()),
         fieldImage,
         robotConfig.bumperSize,
         robotConfig.bumperOffset,
@@ -119,8 +149,8 @@ class PathPainter extends CustomPainter {
     if (!simple &&
         selectedWaypoint != null &&
         selectedWaypoint! > 0 &&
-        selectedWaypoint! < waypoints.length - 1) {
-      final sel = waypoints[selectedWaypoint!];
+        selectedWaypoint! < resolvedWaypoints.length - 1) {
+      final sel = resolvedWaypoints[selectedWaypoint!];
       PathPainterUtil.paintRobotOutline(
         Pose2d(sel.anchor, new Rotation2d()),
         fieldImage,
@@ -138,8 +168,16 @@ class PathPainter extends CustomPainter {
         Defaults.hidePointsAndTolerances;
 
     if (!hidePoints) {
-      for (int w = 0; w < waypoints.length; w++) {
-        _paintWaypoint(canvas, size, scale, w);
+      for (int w = 0; w < resolvedWaypoints.length; w++) {
+        _paintWaypoint(
+          canvas,
+          size,
+          scale,
+          w,
+          resolvedWaypoints[w],
+          isGlobal: _isGlobalWaypoint(waypoints[w]),
+          totalCount: resolvedWaypoints.length,
+        );
       }
     }
   }
@@ -147,10 +185,14 @@ class PathPainter extends CustomPainter {
   @override
   bool shouldRepaint(PathPainter oldDelegate) => true;
 
-  void _paintRadius(Canvas canvas, double scale) {
+  void _paintRadius(
+    Canvas canvas,
+    double scale,
+    List<Waypoint> resolvedWaypoints,
+  ) {
     if (selectedWaypoint != null &&
         selectedWaypoint! >= 0 &&
-        selectedWaypoint! < waypoints.length) {
+        selectedWaypoint! < resolvedWaypoints.length) {
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..color = colorScheme.surfaceContainerHighest
@@ -158,7 +200,7 @@ class PathPainter extends CustomPainter {
 
       canvas.drawCircle(
         PathPainterUtil.pointToPixelOffset(
-            waypoints[selectedWaypoint!].anchor, scale, fieldImage),
+            resolvedWaypoints[selectedWaypoint!].anchor, scale, fieldImage),
         PathPainterUtil.metersToPixels(
             robotRadius.toDouble(), scale, fieldImage),
         paint,
@@ -171,8 +213,10 @@ class PathPainter extends CustomPainter {
     Size size,
     double scale,
     int waypointIdx,
-  ) {
-    final waypoint = waypoints[waypointIdx];
+    Waypoint waypoint, {
+    required bool isGlobal,
+    required int totalCount,
+  }) {
     final bool isSelected = waypointIdx == selectedWaypoint;
 
     final paint = Paint()
@@ -259,7 +303,7 @@ class PathPainter extends CustomPainter {
 
     if (waypointIdx == 0) {
       paint.color = Colors.green;
-    } else if (waypointIdx == waypoints.length - 1) {
+    } else if (waypointIdx == totalCount - 1) {
       paint.color = Colors.red;
     } else {
       paint.color = colorScheme.secondary;
@@ -271,20 +315,45 @@ class PathPainter extends CustomPainter {
       paint.color = Colors.deepPurpleAccent;
     }
 
+    final Offset anchorPx = PathPainterUtil.pointToPixelOffset(
+      waypoint.anchor,
+      scale,
+      fieldImage,
+    );
+    final double anchorRadiusPx = PathPainterUtil.uiPointSizeToPixels(
+      25,
+      scale,
+      fieldImage,
+    );
+
     // Draw anchor point
     paint.style = PaintingStyle.fill;
     canvas.drawCircle(
-      PathPainterUtil.pointToPixelOffset(waypoint.anchor, scale, fieldImage),
-      PathPainterUtil.uiPointSizeToPixels(25, scale, fieldImage),
+      anchorPx,
+      anchorRadiusPx,
       paint,
     );
     paint.style = PaintingStyle.stroke;
     paint.color = colorScheme.surfaceContainer;
     canvas.drawCircle(
-      PathPainterUtil.pointToPixelOffset(waypoint.anchor, scale, fieldImage),
-      PathPainterUtil.uiPointSizeToPixels(25, scale, fieldImage),
+      anchorPx,
+      anchorRadiusPx,
       paint,
     );
+
+    // Draw outer ring indicator for global waypoints
+    if (isGlobal) {
+      final globalRingPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = Colors.cyanAccent;
+      canvas.drawCircle(
+        anchorPx,
+        anchorRadiusPx +
+            PathPainterUtil.uiPointSizeToPixels(6, scale, fieldImage),
+        globalRingPaint,
+      );
+    }
 
     // Draw heading handle knob
     if (!simple) {
