@@ -7,6 +7,7 @@ import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/goal_picker.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/robot_features/feature.dart';
+import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/util/prefs.dart';
@@ -19,6 +20,7 @@ class SplitGoalPickerEditor extends StatefulWidget {
   final SharedPreferences prefs;
   final GoalPicker goalPicker;
   final List<Goal> allGoals;
+  final String? pickerKey;
   final VoidCallback? onGoalPickerChanged;
   final FieldImage fieldImage;
   final ChangeStack undoStack;
@@ -31,6 +33,7 @@ class SplitGoalPickerEditor extends StatefulWidget {
     required this.allGoals,
     required this.fieldImage,
     required this.undoStack,
+    this.pickerKey,
     this.onGoalPickerChanged,
     this.onEditGoalPressed,
     this.onPromoteGoalToProject,
@@ -61,9 +64,26 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
   late TextEditingController _startYController;
   late TextEditingController _startRotController;
 
+  List<Goal> _availableGoals() {
+    final seen = <int>{};
+    final list = <Goal>[];
+    for (final g in [
+      ...GoalPickerSyncService.canonicalGoals,
+      ...widget.allGoals,
+    ]) {
+      if (seen.add(identityHashCode(g))) {
+        list.add(g);
+      }
+    }
+    return list;
+  }
+
   @override
   void initState() {
     super.initState();
+
+    GoalPickerSyncService.previewRevision.addListener(_onExternalPreviewChanged);
+    widget.goalPicker.resolveReferences(availableGoals: _availableGoals());
 
     _treeOnRight =
         widget.prefs.getBool(PrefsKeys.treeOnRight) ?? Defaults.treeOnRight;
@@ -97,10 +117,29 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
 
   @override
   void dispose() {
+    GoalPickerSyncService.previewRevision
+        .removeListener(_onExternalPreviewChanged);
     _startXController.dispose();
     _startYController.dispose();
     _startRotController.dispose();
     super.dispose();
+  }
+
+  void _onExternalPreviewChanged() {
+    if (!mounted) return;
+    widget.goalPicker.resolveReferences(availableGoals: _availableGoals());
+    _syncStartPoseControllers();
+    setState(() {});
+  }
+
+  void _notifyPickerChanged({bool saveToDisk = true}) {
+    if (saveToDisk && widget.pickerKey != null) {
+      GoalPickerSyncService.savePickerFile(
+        widget.pickerKey!,
+        picker: widget.goalPicker,
+      );
+    }
+    widget.onGoalPickerChanged?.call();
   }
 
   double get _viewRotationRadians => _viewQuarterTurns * (pi / 2);
@@ -145,21 +184,51 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
         widget.goalPicker.startPose.rotation.degrees.toStringAsFixed(1);
   }
 
-  List<Goal> _cloneGoals() =>
-      [for (final g in widget.goalPicker.goals) g.clone()];
+  List<String> _snapshotGoalNames() => [
+        for (final g in widget.goalPicker.goals)
+          if (g.name.trim().isNotEmpty) g.name.trim(),
+      ];
 
-  void _recordGoalsChange(List<Goal> before, List<Goal> after) {
+  Goal _findOrRegisterGoal(Goal candidate) {
+    final key = candidate.name.trim();
+    if (key.isNotEmpty) {
+      final canonical = GoalPickerSyncService.getCanonicalGoal(key);
+      if (canonical != null) {
+        if (!widget.allGoals.any((g) => identical(g, canonical))) {
+          widget.allGoals.add(canonical);
+        }
+        return canonical;
+      }
+      final existingIdx =
+          widget.allGoals.indexWhere((g) => g.name.trim() == key);
+      if (existingIdx != -1) {
+        return widget.allGoals[existingIdx];
+      }
+    }
+    if (!widget.allGoals.any((g) => identical(g, candidate))) {
+      widget.allGoals.add(candidate);
+    }
+    return candidate;
+  }
+
+  void _recordGoalsChange(List<String> beforeNames, List<String> afterNames) {
     widget.undoStack.add(
-      Change<List<Goal>>(
-        before,
+      Change<List<String>>(
+        beforeNames,
         () {
-          widget.goalPicker.goals = [for (final g in after) g.clone()];
-          widget.onGoalPickerChanged?.call();
+          widget.goalPicker.goals = GoalPicker.resolveGoals(
+            afterNames,
+            availableGoals: _availableGoals(),
+          );
+          _notifyPickerChanged();
           setState(() {});
         },
         (oldValue) {
-          widget.goalPicker.goals = [for (final g in oldValue) g.clone()];
-          widget.onGoalPickerChanged?.call();
+          widget.goalPicker.goals = GoalPicker.resolveGoals(
+            oldValue,
+            availableGoals: _availableGoals(),
+          );
+          _notifyPickerChanged();
           setState(() {});
         },
       ),
@@ -173,13 +242,13 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
         () {
           widget.goalPicker.startPose = after;
           _syncStartPoseControllers();
-          widget.onGoalPickerChanged?.call();
+          _notifyPickerChanged();
           setState(() {});
         },
         (oldValue) {
           widget.goalPicker.startPose = oldValue;
           _syncStartPoseControllers();
-          widget.onGoalPickerChanged?.call();
+          _notifyPickerChanged();
           setState(() {});
         },
       ),
@@ -205,6 +274,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
 
   @override
   Widget build(BuildContext context) {
+    widget.goalPicker.resolveReferences(availableGoals: _availableGoals());
     ColorScheme colorScheme = Theme.of(context).colorScheme;
 
     final fieldViewer = Center(
@@ -301,7 +371,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                               Pose2d(start, Rotation2d(angle));
                           _syncStartPoseControllers();
                         });
-                        widget.onGoalPickerChanged?.call();
+                        _notifyPickerChanged(saveToDisk: false);
                       } else if (_draggingStartPose) {
                         setState(() {
                           widget.goalPicker.startPose = Pose2d(
@@ -310,7 +380,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                           );
                           _syncStartPoseControllers();
                         });
-                        widget.onGoalPickerChanged?.call();
+                        _notifyPickerChanged(saveToDisk: false);
                       }
                     },
                     onPanEnd: (_) {
@@ -325,7 +395,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                           _draggingStartHeading = false;
                           _startPoseDragSnapshot = null;
                         });
-                        widget.onGoalPickerChanged?.call();
+                        _notifyPickerChanged();
                       }
                     },
                     child: Transform.rotate(
@@ -430,10 +500,11 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
   }
 
   Widget _buildGoalPickerTree(BuildContext context, ColorScheme colorScheme) {
+    final selectableGoals = _availableGoals();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header with grid, view rotation, hide, and side-swap buttons
         Row(
           children: [
             Icon(Icons.flag_rounded, color: colorScheme.primary),
@@ -487,7 +558,6 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
           ],
         ),
         const Divider(),
-        // Start Pose Card
         Card(
           elevation: 0,
           color: colorScheme.surfaceContainerHighest.withAlpha(80),
@@ -528,7 +598,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                             );
                             widget.goalPicker.startPose = after;
                             _recordStartPoseChange(before, after);
-                            widget.onGoalPickerChanged?.call();
+                            _notifyPickerChanged();
                             setState(() {});
                           }
                         },
@@ -555,7 +625,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                             );
                             widget.goalPicker.startPose = after;
                             _recordStartPoseChange(before, after);
-                            widget.onGoalPickerChanged?.call();
+                            _notifyPickerChanged();
                             setState(() {});
                           }
                         },
@@ -582,7 +652,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                             );
                             widget.goalPicker.startPose = after;
                             _recordStartPoseChange(before, after);
-                            widget.onGoalPickerChanged?.call();
+                            _notifyPickerChanged();
                             setState(() {});
                           }
                         },
@@ -595,7 +665,6 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
           ),
         ),
         const SizedBox(height: 8),
-        // Goals List Header + Add Buttons
         Row(
           children: [
             Expanded(
@@ -606,22 +675,23 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
-            if (widget.allGoals.isNotEmpty)
+            if (selectableGoals.isNotEmpty)
               PopupMenuButton<Goal>(
                 tooltip: 'Add existing goal',
                 icon: const Icon(Icons.playlist_add_rounded),
                 itemBuilder: (context) => [
-                  for (final g in widget.allGoals)
+                  for (final g in selectableGoals)
                     PopupMenuItem<Goal>(
                       value: g,
                       child: Text(g.name.isEmpty ? 'Unnamed Goal' : g.name),
                     ),
                 ],
                 onSelected: (selectedGoal) {
-                  final before = _cloneGoals();
-                  widget.goalPicker.goals.add(selectedGoal.clone());
-                  _recordGoalsChange(before, _cloneGoals());
-                  widget.onGoalPickerChanged?.call();
+                  final before = _snapshotGoalNames();
+                  final liveGoal = _findOrRegisterGoal(selectedGoal);
+                  widget.goalPicker.goals.add(liveGoal);
+                  _recordGoalsChange(before, _snapshotGoalNames());
+                  _notifyPickerChanged();
                   setState(() {});
                 },
               ),
@@ -630,27 +700,25 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.add_rounded),
               onPressed: () {
-                final before = _cloneGoals();
-                final newGoal = Goal(
-                  name: 'Goal ${widget.goalPicker.goals.length + 1}',
-                  waypoints: [
-                    Waypoint(anchor: const Translation2d(0.0, 0.0)),
-                  ],
+                final before = _snapshotGoalNames();
+                final newGoal = _findOrRegisterGoal(
+                  Goal(
+                    name: 'Goal ${widget.goalPicker.goals.length + 1}',
+                    waypoints: [
+                      Waypoint(anchor: const Translation2d(0.0, 0.0)),
+                    ],
+                  ),
                 );
                 widget.onPromoteGoalToProject?.call(newGoal);
                 widget.goalPicker.goals.add(newGoal);
-                if (!widget.allGoals.any((g) => g.name == newGoal.name)) {
-                  widget.allGoals.add(newGoal.clone());
-                }
-                _recordGoalsChange(before, _cloneGoals());
-                widget.onGoalPickerChanged?.call();
+                _recordGoalsChange(before, _snapshotGoalNames());
+                _notifyPickerChanged();
                 setState(() {});
               },
             ),
           ],
         ),
         const SizedBox(height: 4),
-        // Reorderable list of Goals inside this GoalPicker
         Expanded(
           child: widget.goalPicker.goals.isEmpty
               ? Center(
@@ -664,12 +732,12 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                   buildDefaultDragHandles: false,
                   itemCount: widget.goalPicker.goals.length,
                   onReorder: (oldIndex, newIndex) {
-                    final before = _cloneGoals();
+                    final before = _snapshotGoalNames();
                     if (newIndex > oldIndex) newIndex -= 1;
                     final moved = widget.goalPicker.goals.removeAt(oldIndex);
                     widget.goalPicker.goals.insert(newIndex, moved);
-                    _recordGoalsChange(before, _cloneGoals());
-                    widget.onGoalPickerChanged?.call();
+                    _recordGoalsChange(before, _snapshotGoalNames());
+                    _notifyPickerChanged();
                     setState(() {});
                   },
                   itemBuilder: (context, index) {
@@ -802,21 +870,20 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                                     icon:
                                         const Icon(Icons.copy_rounded, size: 16),
                                     onPressed: () {
-                                      final before = _cloneGoals();
+                                      final before = _snapshotGoalNames();
                                       final copy = goal.clone();
                                       if (copy.name.isNotEmpty) {
                                         copy.name = 'Copy of ${copy.name}';
                                       }
+                                      final liveCopy =
+                                          _findOrRegisterGoal(copy);
                                       widget.onPromoteGoalToProject
-                                          ?.call(copy);
+                                          ?.call(liveCopy);
                                       widget.goalPicker.goals
-                                          .insert(index + 1, copy);
-                                      if (!widget.allGoals
-                                          .any((g) => g.name == copy.name)) {
-                                        widget.allGoals.add(copy.clone());
-                                      }
-                                      _recordGoalsChange(before, _cloneGoals());
-                                      widget.onGoalPickerChanged?.call();
+                                          .insert(index + 1, liveCopy);
+                                      _recordGoalsChange(
+                                          before, _snapshotGoalNames());
+                                      _notifyPickerChanged();
                                       setState(() {});
                                     },
                                   ),
@@ -836,13 +903,14 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                                         Icons.delete_outline_rounded,
                                         size: 16),
                                     onPressed: () {
-                                      final before = _cloneGoals();
+                                      final before = _snapshotGoalNames();
                                       widget.goalPicker.goals.removeAt(index);
                                       if (_hoveredGoalIndex == index) {
                                         _hoveredGoalIndex = null;
                                       }
-                                      _recordGoalsChange(before, _cloneGoals());
-                                      widget.onGoalPickerChanged?.call();
+                                      _recordGoalsChange(
+                                          before, _snapshotGoalNames());
+                                      _notifyPickerChanged();
                                       setState(() {});
                                     },
                                   ),
@@ -899,7 +967,6 @@ class _GoalPickerPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final scale = size.width / fieldImage.defaultSize.width;
 
-    // 1. Optional grid aligned to centered (0, 0)
     if (showGrid) {
       final gridPaint = Paint()
         ..color = colorScheme.secondary.withAlpha(50)
@@ -928,7 +995,6 @@ class _GoalPickerPainter extends CustomPainter {
       }
     }
 
-    // 2. Paint Start Pose robot outline + draggable handles
     PathPainterUtil.paintRobotOutline(
       goalPicker.startPose,
       fieldImage,
@@ -971,7 +1037,6 @@ class _GoalPickerPainter extends CustomPainter {
     final headingRadius =
         PathPainterUtil.uiPointSizeToPixels(18, scale, fieldImage);
 
-    // Center drag dot
     canvas.drawCircle(
       startOffset,
       anchorRadius,
@@ -988,7 +1053,6 @@ class _GoalPickerPainter extends CustomPainter {
         ..color = colorScheme.surfaceContainer,
     );
 
-    // Heading rotation drag handle
     canvas.drawCircle(
       headingOffset,
       headingRadius,
@@ -1010,7 +1074,6 @@ class _GoalPickerPainter extends CustomPainter {
         prefs.getBool(PrefsKeys.hidePointsAndTolerances) ??
             Defaults.hidePointsAndTolerances;
 
-    // 3. Paint each Goal's path & waypoints branching from startPose
     for (int i = 0; i < goalPicker.goals.length; i++) {
       if (hideOtherGoalsOnHover &&
           hoveredGoalIndex != null &&
@@ -1037,7 +1100,6 @@ class _GoalPickerPainter extends CustomPainter {
       }
       canvas.drawPath(path, linePaint);
 
-      // End robot outline for the goal's final waypoint
       final lastWp = goal.waypoints.last;
       PathPainterUtil.paintRobotOutline(
         Pose2d(lastWp.anchor, Rotation2d()),

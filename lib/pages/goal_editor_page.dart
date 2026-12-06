@@ -70,7 +70,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   @override
   void initState() {
     super.initState();
-    _lastKnownName = widget.goal.name;
+    _lastKnownName = widget.goal.name.trim();
     _showGrid = widget.prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid;
     _snapToGrid = widget.prefs.getBool(_snapToGridPrefKey) ?? false;
     final savedDeg = widget.prefs.getInt(_viewRotationPrefKey) ?? 0;
@@ -261,15 +261,36 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     _scrollUndoTimer = Timer(const Duration(milliseconds: 250), _flushScrollUndo);
   }
 
+  Future<void> _handleGoalRenamed(String newName) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return;
+    final prev =
+        _lastKnownName.isNotEmpty ? _lastKnownName : widget.goal.name.trim();
+    widget.goal.name = clean;
+    _lastKnownName = clean;
+    if (mounted) {
+      setState(() {});
+    }
+    await GoalPickerSyncService.syncGoalAcrossPickersAndSave(
+      updatedGoal: widget.goal,
+      previousName: prev,
+    );
+    widget.onGoalChanged?.call();
+    widget.onRenamed(clean);
+  }
+
   void _notifyChanged({String? previousName}) {
-    final prev = previousName ?? _lastKnownName;
+    final prev = (previousName ?? _lastKnownName).trim();
+    final current = widget.goal.name.trim();
+    _lastKnownName = current;
     GoalPickerSyncService.syncGoalAcrossPickersAndSave(
       updatedGoal: widget.goal,
       previousName: prev,
     );
-    _lastKnownName = widget.goal.name;
     widget.onGoalChanged?.call();
-    setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _refreshStores() async {
@@ -373,6 +394,296 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     _selectedWaypoint = null;
     _recordUndo(before, _cloneWaypoints());
     _notifyChanged();
+  }
+
+  Widget _buildSelectedWaypointCard(
+    Waypoint w,
+    int index,
+    ColorScheme colorScheme,
+  ) {
+    final controllers =
+        ControllerSettingsStore.settings.map((e) => e.name).toList();
+    final headingStrats =
+        HeadingStratsStore.headingStrats.map((e) => e.name).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Waypoint ${index + 1}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: w.isLocked ? 'Unlock Waypoint' : 'Lock Waypoint',
+              icon: Icon(
+                  w.isLocked ? Icons.lock_rounded : Icons.lock_open_rounded),
+              onPressed: () {
+                final before = _cloneWaypoints();
+                w.isLocked = !w.isLocked;
+                _recordUndo(before, _cloneWaypoints());
+                _notifyChanged();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('wp_${index}_x_${w.anchor.x}'),
+                initialValue: w.anchor.x.toStringAsFixed(2),
+                enabled: !w.isLocked,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: const InputDecoration(
+                  labelText: 'X (m)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onFieldSubmitted: (val) {
+                  final parsed = double.tryParse(val);
+                  if (parsed != null) {
+                    final before = _cloneWaypoints();
+                    w.anchor = Translation2d(parsed, w.anchor.y);
+                    _recordUndo(before, _cloneWaypoints());
+                    _notifyChanged();
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('wp_${index}_y_${w.anchor.y}'),
+                initialValue: w.anchor.y.toStringAsFixed(2),
+                enabled: !w.isLocked,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: const InputDecoration(
+                  labelText: 'Y (m)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onFieldSubmitted: (val) {
+                  final parsed = double.tryParse(val);
+                  if (parsed != null) {
+                    final before = _cloneWaypoints();
+                    w.anchor = Translation2d(w.anchor.x, parsed);
+                    _recordUndo(before, _cloneWaypoints());
+                    _notifyChanged();
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('wp_${index}_tolM_${w.toleranceM}'),
+                initialValue: w.toleranceM.toString(),
+                enabled: !w.isLocked,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: false),
+                decoration: const InputDecoration(
+                  labelText: 'Tolerance (m)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onFieldSubmitted: (val) {
+                  final parsed = double.tryParse(val);
+                  if (parsed != null && parsed >= 0) {
+                    final before = _cloneWaypoints();
+                    w.toleranceM = parsed;
+                    _recordUndo(before, _cloneWaypoints());
+                    _notifyChanged();
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('wp_${index}_tolDeg_${w.toleranceDeg}'),
+                initialValue: w.toleranceDeg.toString(),
+                enabled: !w.isLocked,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: false),
+                decoration: const InputDecoration(
+                  labelText: 'Tolerance (°)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onFieldSubmitted: (val) {
+                  final parsed = double.tryParse(val);
+                  if (parsed != null && parsed >= 0) {
+                    final before = _cloneWaypoints();
+                    w.toleranceDeg = parsed;
+                    _recordUndo(before, _cloneWaypoints());
+                    _notifyChanged();
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String?>(
+          value: controllers.contains(w.controllerSettingName)
+              ? w.controllerSettingName
+              : null,
+          decoration: const InputDecoration(
+            labelText: 'Controller Settings',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('None')),
+            for (final name in controllers)
+              DropdownMenuItem<String?>(value: name, child: Text(name)),
+          ],
+          onChanged: w.isLocked
+              ? null
+              : (val) {
+                  final before = _cloneWaypoints();
+                  w.controllerSettingName = val;
+                  _recordUndo(before, _cloneWaypoints());
+                  _notifyChanged();
+                },
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String?>(
+          value: headingStrats.contains(w.headingStratName)
+              ? w.headingStratName
+              : null,
+          decoration: const InputDecoration(
+            labelText: 'Heading Strategy',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('None')),
+            for (final name in headingStrats)
+              DropdownMenuItem<String?>(value: name, child: Text(name)),
+          ],
+          onChanged: w.isLocked
+              ? null
+              : (val) {
+                  final before = _cloneWaypoints();
+                  w.headingStratName = val;
+                  _recordUndo(before, _cloneWaypoints());
+                  _notifyChanged();
+                },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStoreDropdown({
+    required String label,
+    required String noneLabel,
+    required String currentValue,
+    required List<String> options,
+    required ValueChanged<String?> onChanged,
+  }) {
+    final normalizedOptions = <String>[
+      for (final opt in options)
+        if (opt.trim().isNotEmpty) opt.trim(),
+    ];
+    if (currentValue.trim().isNotEmpty &&
+        !normalizedOptions.contains(currentValue.trim())) {
+      normalizedOptions.insert(0, currentValue.trim());
+    }
+
+    return DropdownButtonFormField<String>(
+      value: currentValue.trim().isEmpty ? null : currentValue.trim(),
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: [
+        DropdownMenuItem<String>(
+          value: null,
+          child: Text(noneLabel),
+        ),
+        for (final opt in normalizedOptions)
+          DropdownMenuItem<String>(
+            value: opt,
+            child: Text(opt, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: onChanged,
+    );
+  }
+
+  Widget _buildWaypointListTile(int index, ColorScheme colorScheme) {
+    final w = widget.goal.waypoints[index];
+    final isSelected = _selectedWaypoint == index;
+    final canMoveUp = index > 0;
+    final canMoveDown = index < widget.goal.waypoints.length - 1;
+
+    return Card(
+      elevation: 0,
+      color: isSelected
+          ? colorScheme.primaryContainer.withAlpha(120)
+          : colorScheme.surfaceContainerHighest.withAlpha(80),
+      margin: const EdgeInsets.only(bottom: 6),
+      child: ListTile(
+        dense: true,
+        selected: isSelected,
+        onTap: () {
+          _canvasFocusNode.requestFocus();
+          setState(() => _selectedWaypoint = index);
+        },
+        title: Text(
+          '#${index + 1}  (${w.anchor.x.toStringAsFixed(2)}, ${w.anchor.y.toStringAsFixed(2)})',
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'Move Up',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              onPressed:
+                  canMoveUp ? () => _moveWaypoint(index, index - 1) : null,
+            ),
+            IconButton(
+              tooltip: 'Move Down',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              onPressed:
+                  canMoveDown ? () => _moveWaypoint(index, index + 1) : null,
+            ),
+            IconButton(
+              tooltip: 'Delete Waypoint',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              onPressed: () {
+                final before = _cloneWaypoints();
+                widget.goal.waypoints.removeAt(index);
+                if (_selectedWaypoint == index) {
+                  _selectedWaypoint = null;
+                } else if (_selectedWaypoint != null &&
+                    _selectedWaypoint! > index) {
+                  _selectedWaypoint = _selectedWaypoint! - 1;
+                }
+                _recordUndo(before, _cloneWaypoints());
+                _notifyChanged();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -506,8 +817,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                               widget.fieldImage.defaultSize.height,
                           child: LayoutBuilder(
                             builder: (context, constraints) {
-                              final boxSize =
-                                  Size(constraints.maxWidth, constraints.maxHeight);
+                              final boxSize = Size(
+                                  constraints.maxWidth, constraints.maxHeight);
                               final scale = constraints.maxWidth /
                                   widget.fieldImage.defaultSize.width;
                               final anchorR = _anchorRadiusMeters(scale);
@@ -801,22 +1112,17 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                   fontWeight: FontWeight.w500,
                   color: colorScheme.onSurface,
                 ),
-                onRename: (value) {
-                  final previousName = _lastKnownName;
-                  widget.goal.name = value;
-                  widget.onRenamed.call(value);
-                  _notifyChanged(previousName: previousName);
-                },
+                onRename: _handleGoalRenamed,
               ),
             ),
             if (_sidebarHidden)
-              TextButton.icon(
+              IconButton(
+                tooltip: 'Show Goal tab',
+                icon: const Icon(Icons.tune_rounded),
                 onPressed: () => setState(() => _sidebarHidden = false),
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('Show Goal'),
               ),
             IconButton(
-              tooltip: 'Refresh Stores from settings.json',
+              tooltip: 'Refresh stores from settings.json',
               icon: const Icon(Icons.refresh_rounded),
               onPressed: _refreshStores,
             ),
@@ -824,6 +1130,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
         ),
         leading: BackButton(
           onPressed: () {
+            _flushScrollUndo();
             widget.undoStack.clearHistory();
             Navigator.of(context).pop();
           },
@@ -841,299 +1148,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
           ),
         ),
         falseChild: editorBody,
-      ),
-    );
-  }
-
-  Widget _buildStoreDropdown({
-    required String label,
-    required String noneLabel,
-    required String currentValue,
-    required List<String> options,
-    required ValueChanged<String?> onChanged,
-  }) {
-    final seen = <String>{};
-    final items = <DropdownMenuItem<String?>>[
-      DropdownMenuItem<String?>(value: null, child: Text(noneLabel)),
-    ];
-
-    for (final opt in options) {
-      if (opt.isNotEmpty && seen.add(opt)) {
-        items.add(DropdownMenuItem<String?>(value: opt, child: Text(opt)));
-      }
-    }
-
-    final selected = currentValue.isEmpty ? null : currentValue;
-    if (selected != null && !seen.contains(selected)) {
-      items.insert(
-        1,
-        DropdownMenuItem<String?>(
-          value: selected,
-          child: Text('Unknown ($selected)'),
-        ),
-      );
-    }
-
-    return DropdownButtonFormField<String?>(
-      value: selected,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        isDense: true,
-      ),
-      items: items,
-      onChanged: onChanged,
-    );
-  }
-
-  Widget _buildSelectedWaypointCard(
-    Waypoint w,
-    int index,
-    ColorScheme colorScheme,
-  ) {
-    final controllers =
-        ControllerSettingsStore.settings.map((e) => e.name).toList();
-    final headingStrats =
-        HeadingStratsStore.headingStrats.map((e) => e.name).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Waypoint ${index + 1}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const Spacer(),
-            IconButton(
-              tooltip: w.isLocked ? 'Unlock Waypoint' : 'Lock Waypoint',
-              icon: Icon(
-                  w.isLocked ? Icons.lock_rounded : Icons.lock_open_rounded),
-              onPressed: () {
-                final before = _cloneWaypoints();
-                w.isLocked = !w.isLocked;
-                _recordUndo(before, _cloneWaypoints());
-                _notifyChanged();
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                key: ValueKey('wp_${index}_x_${w.anchor.x}'),
-                initialValue: w.anchor.x.toStringAsFixed(2),
-                enabled: !w.isLocked,
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: true),
-                decoration: const InputDecoration(
-                  labelText: 'X (m)',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onFieldSubmitted: (val) {
-                  final parsed = double.tryParse(val);
-                  if (parsed != null) {
-                    final before = _cloneWaypoints();
-                    w.anchor = Translation2d(parsed, w.anchor.y);
-                    _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
-                  }
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextFormField(
-                key: ValueKey('wp_${index}_y_${w.anchor.y}'),
-                initialValue: w.anchor.y.toStringAsFixed(2),
-                enabled: !w.isLocked,
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: true),
-                decoration: const InputDecoration(
-                  labelText: 'Y (m)',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onFieldSubmitted: (val) {
-                  final parsed = double.tryParse(val);
-                  if (parsed != null) {
-                    final before = _cloneWaypoints();
-                    w.anchor = Translation2d(w.anchor.x, parsed);
-                    _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                key: ValueKey('wp_${index}_tolM_${w.toleranceM}'),
-                initialValue: w.toleranceM.toString(),
-                enabled: !w.isLocked,
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: false),
-                decoration: const InputDecoration(
-                  labelText: 'Tolerance (m)',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onFieldSubmitted: (val) {
-                  final parsed = double.tryParse(val);
-                  if (parsed != null && parsed >= 0) {
-                    final before = _cloneWaypoints();
-                    w.toleranceM = parsed;
-                    _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
-                  }
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextFormField(
-                key: ValueKey('wp_${index}_tolDeg_${w.toleranceDeg}'),
-                initialValue: w.toleranceDeg.toString(),
-                enabled: !w.isLocked,
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: false),
-                decoration: const InputDecoration(
-                  labelText: 'Tolerance (°)',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onFieldSubmitted: (val) {
-                  final parsed = double.tryParse(val);
-                  if (parsed != null && parsed >= 0) {
-                    final before = _cloneWaypoints();
-                    w.toleranceDeg = parsed;
-                    _recordUndo(before, _cloneWaypoints());
-                    _notifyChanged();
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String?>(
-          value: controllers.contains(w.controllerSettingName)
-              ? w.controllerSettingName
-              : null,
-          decoration: const InputDecoration(
-            labelText: 'Controller Settings',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-          items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('None')),
-            for (final name in controllers)
-              DropdownMenuItem<String?>(value: name, child: Text(name)),
-          ],
-          onChanged: w.isLocked
-              ? null
-              : (val) {
-                  final before = _cloneWaypoints();
-                  w.controllerSettingName = val;
-                  _recordUndo(before, _cloneWaypoints());
-                  _notifyChanged();
-                },
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String?>(
-          value: headingStrats.contains(w.headingStratName)
-              ? w.headingStratName
-              : null,
-          decoration: const InputDecoration(
-            labelText: 'Heading Strategy',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-          items: [
-            const DropdownMenuItem<String?>(value: null, child: Text('None')),
-            for (final name in headingStrats)
-              DropdownMenuItem<String?>(value: name, child: Text(name)),
-          ],
-          onChanged: w.isLocked
-              ? null
-              : (val) {
-                  final before = _cloneWaypoints();
-                  w.headingStratName = val;
-                  _recordUndo(before, _cloneWaypoints());
-                  _notifyChanged();
-                },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWaypointListTile(int index, ColorScheme colorScheme) {
-    final w = widget.goal.waypoints[index];
-    final isSelected = _selectedWaypoint == index;
-    final canMoveUp = index > 0;
-    final canMoveDown = index < widget.goal.waypoints.length - 1;
-
-    return Card(
-      elevation: 0,
-      color: isSelected
-          ? colorScheme.primaryContainer.withAlpha(120)
-          : colorScheme.surfaceContainerHighest.withAlpha(80),
-      margin: const EdgeInsets.only(bottom: 6),
-      child: ListTile(
-        dense: true,
-        selected: isSelected,
-        onTap: () {
-          _canvasFocusNode.requestFocus();
-          setState(() => _selectedWaypoint = index);
-        },
-        title: Text(
-          '#${index + 1}  (${w.anchor.x.toStringAsFixed(2)}, ${w.anchor.y.toStringAsFixed(2)})',
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: 'Move Up',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-              onPressed:
-                  canMoveUp ? () => _moveWaypoint(index, index - 1) : null,
-            ),
-            IconButton(
-              tooltip: 'Move Down',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-              onPressed:
-                  canMoveDown ? () => _moveWaypoint(index, index + 1) : null,
-            ),
-            IconButton(
-              tooltip: 'Delete Waypoint',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-              onPressed: () {
-                final before = _cloneWaypoints();
-                widget.goal.waypoints.removeAt(index);
-                if (_selectedWaypoint == index) {
-                  _selectedWaypoint = null;
-                } else if (_selectedWaypoint != null &&
-                    _selectedWaypoint! > index) {
-                  _selectedWaypoint = _selectedWaypoint! - 1;
-                }
-                _recordUndo(before, _cloneWaypoints());
-                _notifyChanged();
-              },
-            ),
-          ],
-        ),
       ),
     );
   }
