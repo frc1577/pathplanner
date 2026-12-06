@@ -33,46 +33,6 @@ void main() {
     }
   });
 
-  test(
-      'updates current and previous goal names without changing unrelated goals',
-      () {
-    final oldGoal = makeGoal('Old Name', 1.0);
-    final alreadyNamedGoal = makeGoal('New Name', 2.0);
-    final unrelatedGoal = makeGoal('Unrelated', 3.0);
-    final picker = makePicker([oldGoal, alreadyNamedGoal, unrelatedGoal]);
-    final updatedGoal = makeGoal('New Name', 9.0);
-
-    final changed = GoalPickerSyncService.syncGoalInGoalPicker(
-      picker,
-      updatedGoal,
-      previousName: 'Old Name',
-    );
-
-    expect(changed, isTrue);
-    expect(picker.goals.map((goal) => goal.name), [
-      'New Name',
-      'New Name',
-      'Unrelated',
-    ]);
-    expect(picker.goals[0].waypoints.single.anchor.x, 9.0);
-    expect(picker.goals[1].waypoints.single.anchor.x, 9.0);
-    expect(picker.goals[2], equals(unrelatedGoal));
-    expect(identical(picker.goals[0], updatedGoal), isFalse);
-  });
-
-  test('returns false when the picker does not contain either goal name', () {
-    final picker = makePicker([makeGoal('Other', 1.0)]);
-
-    expect(
-      GoalPickerSyncService.syncGoalInGoalPicker(
-        picker,
-        makeGoal('Updated', 2.0),
-        previousName: 'Previous',
-      ),
-      isFalse,
-    );
-    expect(picker.goals.single.name, 'Other');
-  });
 
   test('saves changed registered pickers and leaves unmatched files untouched',
       () async {

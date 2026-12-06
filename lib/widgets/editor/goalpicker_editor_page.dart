@@ -58,6 +58,20 @@ class _GoalPickerEditorPageState extends State<GoalPickerEditorPage> {
     super.dispose();
   }
 
+  List<Goal> _combinedAvailableGoals() {
+    final seen = <int>{};
+    final combined = <Goal>[];
+    for (final g in [
+      ...GoalPickerSyncService.canonicalGoals,
+      ...widget.allGoals,
+    ]) {
+      if (seen.add(identityHashCode(g))) {
+        combined.add(g);
+      }
+    }
+    return combined;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -66,12 +80,13 @@ class _GoalPickerEditorPageState extends State<GoalPickerEditorPage> {
       prefs: widget.prefs,
       goalPicker: widget.goalPicker,
       allGoals: widget.allGoals,
+      pickerKey: _currentName,
       fieldImage: widget.fieldImage,
       undoStack: widget.undoStack,
       onGoalPickerChanged: widget.onGoalPickerChanged,
       onPromoteGoalToProject: widget.onPromoteGoalToProject,
       onEditGoalPressed: (goal) async {
-        final beforeName = goal.name;
+        final beforeName = goal.name.trim();
         await Navigator.push(
           context,
           MaterialPageRoute(
@@ -81,18 +96,29 @@ class _GoalPickerEditorPageState extends State<GoalPickerEditorPage> {
               fieldImage: widget.fieldImage,
               undoStack: ChangeStack(),
               shortcuts: widget.shortcuts,
-              onRenamed: (newName) => goal.name = newName,
-              onGoalChanged: widget.onGoalPickerChanged,
+              onRenamed: (newName) {
+                final clean = newName.trim();
+                if (clean.isEmpty) return;
+                goal.name = clean;
+              },
+              onGoalChanged: () {
+                widget.onGoalPickerChanged?.call();
+              },
             ),
           ),
         );
-        GoalPickerSyncService.syncGoalInGoalPicker(
-          widget.goalPicker,
-          goal,
+
+        await GoalPickerSyncService.syncGoalAcrossPickersAndSave(
+          updatedGoal: goal,
           previousName: beforeName,
         );
+        widget.goalPicker.resolveReferences(
+          availableGoals: _combinedAvailableGoals(),
+        );
         widget.onGoalPickerChanged?.call();
-        setState(() {});
+        if (mounted) {
+          setState(() {});
+        }
       },
     );
 
