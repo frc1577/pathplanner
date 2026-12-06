@@ -42,11 +42,14 @@ class SplitGoalPickerEditor extends StatefulWidget {
 }
 
 class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
+  static const String _viewRotationPrefKey = 'fieldViewRotationDeg';
+
   final MultiSplitViewController _controller = MultiSplitViewController();
   int? _hoveredGoalIndex;
   late bool _treeOnRight;
   bool _panelHidden = false;
   late bool _showGrid;
+  late int _viewQuarterTurns;
 
   bool _hoveringStartPose = false;
   bool _hoveringStartHeading = false;
@@ -65,6 +68,8 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     _treeOnRight =
         widget.prefs.getBool(PrefsKeys.treeOnRight) ?? Defaults.treeOnRight;
     _showGrid = widget.prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid;
+    final savedDeg = widget.prefs.getInt(_viewRotationPrefKey) ?? 0;
+    _viewQuarterTurns = ((savedDeg ~/ 90) % 4 + 4) % 4;
 
     double treeWeight = widget.prefs.getDouble(PrefsKeys.editorTreeWeight) ??
         Defaults.editorTreeWeight;
@@ -96,6 +101,34 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     _startYController.dispose();
     _startRotController.dispose();
     super.dispose();
+  }
+
+  double get _viewRotationRadians => _viewQuarterTurns * (pi / 2);
+
+  int get _viewRotationDegrees => (_viewQuarterTurns * 90) % 360;
+
+  void _cycleViewRotation() {
+    setState(() {
+      _viewQuarterTurns = (_viewQuarterTurns + 1) % 4;
+      widget.prefs.setInt(_viewRotationPrefKey, _viewRotationDegrees);
+    });
+  }
+
+  Offset _unrotateLocalOffset(Offset localPos, Size boxSize) {
+    if (_viewQuarterTurns == 0) return localPos;
+
+    final center = Offset(boxSize.width / 2, boxSize.height / 2);
+    final translated = localPos - center;
+    final inverseAngle = -_viewRotationRadians;
+    final cosA = cos(inverseAngle);
+    final sinA = sin(inverseAngle);
+
+    final unrotated = Offset(
+      translated.dx * cosA - translated.dy * sinA,
+      translated.dx * sinA + translated.dy * cosA,
+    );
+
+    return unrotated + center;
   }
 
   void _toggleShowGrid() {
@@ -185,6 +218,8 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                 widget.fieldImage.defaultSize.height,
             child: LayoutBuilder(
               builder: (context, constraints) {
+                final boxSize =
+                    Size(constraints.maxWidth, constraints.maxHeight);
                 final scale =
                     constraints.maxWidth / widget.fieldImage.defaultSize.width;
                 final anchorPx = PathPainterUtil.uiPointSizeToPixels(
@@ -203,8 +238,10 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                           ? SystemMouseCursors.grab
                           : SystemMouseCursors.basic),
                   onHover: (event) {
+                    final unrotatedPos =
+                        _unrotateLocalOffset(event.localPosition, boxSize);
                     final pos = PathPainterUtil.pixelOffsetToPoint(
-                      event.localPosition,
+                      unrotatedPos,
                       scale,
                       widget.fieldImage,
                     );
@@ -230,8 +267,10 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onPanStart: (details) {
+                      final unrotatedPos =
+                          _unrotateLocalOffset(details.localPosition, boxSize);
                       final pos = PathPainterUtil.pixelOffsetToPoint(
-                        details.localPosition,
+                        unrotatedPos,
                         scale,
                         widget.fieldImage,
                       );
@@ -247,8 +286,10 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                       if (!_draggingStartPose && !_draggingStartHeading) {
                         return;
                       }
+                      final unrotatedPos =
+                          _unrotateLocalOffset(details.localPosition, boxSize);
                       final pos = PathPainterUtil.pixelOffsetToPoint(
-                        details.localPosition,
+                        unrotatedPos,
                         scale,
                         widget.fieldImage,
                       );
@@ -287,29 +328,34 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                         widget.onGoalPickerChanged?.call();
                       }
                     },
-                    child: Stack(
-                      children: [
-                        Positioned.fill(child: widget.fieldImage.getWidget()),
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _GoalPickerPainter(
-                              colorScheme: colorScheme,
-                              goalPicker: widget.goalPicker,
-                              fieldImage: widget.fieldImage,
-                              hideOtherGoalsOnHover: widget.prefs
-                                      .getBool(PrefsKeys.hidePathsOnHover) ??
-                                  Defaults.hidePathsOnHover,
-                              hoveredGoalIndex: _hoveredGoalIndex,
-                              highlightStartPose:
-                                  _hoveringStartPose || _draggingStartPose,
-                              highlightStartHeading: _hoveringStartHeading ||
-                                  _draggingStartHeading,
-                              prefs: widget.prefs,
-                              showGrid: _showGrid,
+                    child: Transform.rotate(
+                      angle: _viewRotationRadians,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                              child: widget.fieldImage.getWidget()),
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _GoalPickerPainter(
+                                colorScheme: colorScheme,
+                                goalPicker: widget.goalPicker,
+                                fieldImage: widget.fieldImage,
+                                hideOtherGoalsOnHover: widget.prefs
+                                        .getBool(PrefsKeys.hidePathsOnHover) ??
+                                    Defaults.hidePathsOnHover,
+                                hoveredGoalIndex: _hoveredGoalIndex,
+                                highlightStartPose:
+                                    _hoveringStartPose || _draggingStartPose,
+                                highlightStartHeading:
+                                    _hoveringStartHeading ||
+                                        _draggingStartHeading,
+                                prefs: widget.prefs,
+                                showGrid: _showGrid,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -387,7 +433,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header with grid, hide, and side-swap buttons
+        // Header with grid, view rotation, hide, and side-swap buttons
         Row(
           children: [
             Icon(Icons.flag_rounded, color: colorScheme.primary),
@@ -408,6 +454,15 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                 color: _showGrid ? colorScheme.primary : null,
               ),
               onPressed: _toggleShowGrid,
+            ),
+            IconButton(
+              tooltip: 'Rotate View ($_viewRotationDegrees°)',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.screen_rotation_rounded,
+                color: _viewQuarterTurns != 0 ? colorScheme.primary : null,
+              ),
+              onPressed: _cycleViewRotation,
             ),
             IconButton(
               tooltip: 'Hide GoalPicker tab',
@@ -579,7 +634,7 @@ class _SplitGoalPickerEditorState extends State<SplitGoalPickerEditor> {
                 final newGoal = Goal(
                   name: 'Goal ${widget.goalPicker.goals.length + 1}',
                   waypoints: [
-                    Waypoint(anchor: const Translation2d(4.0, 6.0)),
+                    Waypoint(anchor: const Translation2d(0.0, 0.0)),
                   ],
                 );
                 widget.onPromoteGoalToProject?.call(newGoal);
@@ -844,7 +899,7 @@ class _GoalPickerPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final scale = size.width / fieldImage.defaultSize.width;
 
-    // 1. Optional grid
+    // 1. Optional grid aligned to centered (0, 0)
     if (showGrid) {
       final gridPaint = Paint()
         ..color = colorScheme.secondary.withAlpha(50)
@@ -852,11 +907,24 @@ class _GoalPickerPainter extends CustomPainter {
       final gridSpacing =
           PathPainterUtil.metersToPixels(0.5, scale, fieldImage);
 
-      for (double x = 0; x <= size.width; x += gridSpacing) {
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-      }
-      for (double y = 0; y <= size.height; y += gridSpacing) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      if (gridSpacing > 0) {
+        final originPx = PathPainterUtil.pointToPixelOffset(
+          const Translation2d(0, 0),
+          scale,
+          fieldImage,
+        );
+
+        final firstX =
+            originPx.dx - ((originPx.dx / gridSpacing).floor() * gridSpacing);
+        for (double x = firstX; x <= size.width; x += gridSpacing) {
+          canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+        }
+
+        final firstY =
+            originPx.dy - ((originPx.dy / gridSpacing).floor() * gridSpacing);
+        for (double y = firstY; y <= size.height; y += gridSpacing) {
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+        }
       }
     }
 
@@ -972,7 +1040,7 @@ class _GoalPickerPainter extends CustomPainter {
       // End robot outline for the goal's final waypoint
       final lastWp = goal.waypoints.last;
       PathPainterUtil.paintRobotOutline(
-        Pose2d(lastWp.anchor, new Rotation2d()),
+        Pose2d(lastWp.anchor, Rotation2d()),
         fieldImage,
         robotConfig.bumperSize,
         robotConfig.bumperOffset,
