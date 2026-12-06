@@ -53,10 +53,11 @@ class GoalPickerSyncService {
           parts[i + 1].toLowerCase() == 'pathplanner') {
         final hasDriveOrRoot = normalized.startsWith(sep) ||
             RegExp(r'^[A-Za-z]:').hasMatch(normalized);
-        final prefix =
-            hasDriveOrRoot && !parts.first.contains(':') && normalized.startsWith(sep)
-                ? sep
-                : '';
+        final prefix = hasDriveOrRoot &&
+                !parts.first.contains(':') &&
+                normalized.startsWith(sep)
+            ? sep
+            : '';
         return Directory('$prefix${parts.sublist(0, i + 2).join(sep)}');
       }
     }
@@ -199,6 +200,11 @@ class GoalPickerSyncService {
     _notifyPreviewUpdated();
   }
 
+  static GoalPicker? getRegisteredPicker(String key) => _pickersByKey[key];
+
+  static Map<String, GoalPicker> get registeredPickers =>
+      Map<String, GoalPicker>.unmodifiable(_pickersByKey);
+
   static void unregisterPicker(String key) {
     _pickersByKey.remove(key);
     _pickerFilesByKey.remove(key);
@@ -222,6 +228,62 @@ class GoalPickerSyncService {
       }
     }
     return modified;
+  }
+
+  /// Eagerly loads all `.goal` and `.goalpicker` files from disk so previews
+  /// render immediately without opening each picker first.
+  static Future<void> loadProjectAssets({
+    Goal Function(Map<String, dynamic> json)? goalFromJson,
+    GoalPicker Function(Map<String, dynamic> json)? pickerFromJson,
+  }) async {
+    final parseGoal = goalFromJson ?? Goal.fromJson;
+    final parsePicker = pickerFromJson ?? GoalPicker.fromJson;
+
+    final goalsDir = _goalsDirectory();
+    if (goalsDir != null && await goalsDir.exists()) {
+      await for (final entity in goalsDir.list()) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.goal')) {
+          try {
+            final decoded = jsonDecode(await entity.readAsString());
+            if (decoded is Map<String, dynamic>) {
+              final goal = parseGoal(decoded);
+              final fallbackName = entity.uri.pathSegments.last
+                  .replaceFirst(RegExp(r'\.goal$', caseSensitive: false), '');
+              if (goal.name.trim().isEmpty && fallbackName.isNotEmpty) {
+                goal.name = fallbackName;
+              }
+              registerGoalFile(goal.name, entity, goal: goal);
+            }
+          } catch (_) {
+            // Skip malformed .goal files
+          }
+        }
+      }
+    }
+
+    final pickersDir = _goalPickersDirectory();
+    if (pickersDir != null && await pickersDir.exists()) {
+      await for (final entity in pickersDir.list()) {
+        if (entity is File &&
+            entity.path.toLowerCase().endsWith('.goalpicker')) {
+          try {
+            final decoded = jsonDecode(await entity.readAsString());
+            if (decoded is Map<String, dynamic>) {
+              final picker = parsePicker(decoded);
+              final pickerKey = entity.uri.pathSegments.last.replaceFirst(
+                RegExp(r'\.goalpicker$', caseSensitive: false),
+                '',
+              );
+              registerPicker(pickerKey, picker, file: entity);
+            }
+          } catch (_) {
+            // Skip malformed .goalpicker files
+          }
+        }
+      }
+    }
+
+    _notifyPreviewUpdated();
   }
 
   static Future<File?> _findExistingGoalFile(String goalName) async {

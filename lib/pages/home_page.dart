@@ -782,6 +782,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     GoalPickerSyncService.setProjectDeployDirectory(
       io.Directory(_pathplannerDir.path),
     );
+    await GoalPickerSyncService.loadProjectAssets();
 
     // Assure that a navgrid file is present
     File navgridFile = fs.file(join(_pathplannerDir.path, 'navgrid.json'));
