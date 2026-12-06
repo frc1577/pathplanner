@@ -49,6 +49,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   static const double _arrowStepMeters = 0.05;
   static const double _toleranceStepMeters = 0.05;
   static const String _snapToGridPrefKey = 'snapToGrid';
+  static const String _viewRotationPrefKey = 'fieldViewRotationDeg';
 
   final GlobalKey _fieldKey = GlobalKey();
   final FocusNode _canvasFocusNode = FocusNode();
@@ -60,6 +61,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   bool _sidebarHidden = false;
   late bool _showGrid;
   late bool _snapToGrid;
+  late int _viewQuarterTurns;
   List<Waypoint>? _dragStartSnapshot;
   List<Waypoint>? _scrollStartSnapshot;
   Timer? _scrollUndoTimer;
@@ -71,6 +73,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     _lastKnownName = widget.goal.name;
     _showGrid = widget.prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid;
     _snapToGrid = widget.prefs.getBool(_snapToGridPrefKey) ?? false;
+    final savedDeg = widget.prefs.getInt(_viewRotationPrefKey) ?? 0;
+    _viewQuarterTurns = ((savedDeg ~/ 90) % 4 + 4) % 4;
   }
 
   @override
@@ -79,6 +83,34 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     _scrollUndoTimer?.cancel();
     _flushScrollUndo();
     super.dispose();
+  }
+
+  double get _viewRotationRadians => _viewQuarterTurns * (pi / 2);
+
+  int get _viewRotationDegrees => (_viewQuarterTurns * 90) % 360;
+
+  void _cycleViewRotation() {
+    setState(() {
+      _viewQuarterTurns = (_viewQuarterTurns + 1) % 4;
+      widget.prefs.setInt(_viewRotationPrefKey, _viewRotationDegrees);
+    });
+  }
+
+  Offset _unrotateLocalOffset(Offset localPos, Size boxSize) {
+    if (_viewQuarterTurns == 0) return localPos;
+
+    final center = Offset(boxSize.width / 2, boxSize.height / 2);
+    final translated = localPos - center;
+    final inverseAngle = -_viewRotationRadians;
+    final cosA = cos(inverseAngle);
+    final sinA = sin(inverseAngle);
+
+    final unrotated = Offset(
+      translated.dx * cosA - translated.dy * sinA,
+      translated.dx * sinA + translated.dy * cosA,
+    );
+
+    return unrotated + center;
   }
 
   double _snapValue(double value) {
@@ -187,7 +219,8 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     final renderBox =
         _fieldKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null || !renderBox.hasSize) return null;
-    final localPos = renderBox.globalToLocal(globalPos);
+    final rawLocalPos = renderBox.globalToLocal(globalPos);
+    final localPos = _unrotateLocalOffset(rawLocalPos, renderBox.size);
     final scale = renderBox.size.width / widget.fieldImage.defaultSize.width;
     return _offsetToField(localPos, scale);
   }
@@ -450,6 +483,18 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                           visualDensity: VisualDensity.compact,
                           onSelected: (_) => _toggleSnapToGrid(),
                         ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          tooltip: 'Rotate View ($_viewRotationDegrees°)',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.screen_rotation_rounded,
+                            color: _viewQuarterTurns != 0
+                                ? colorScheme.primary
+                                : null,
+                          ),
+                          onPressed: _cycleViewRotation,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -461,14 +506,18 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                               widget.fieldImage.defaultSize.height,
                           child: LayoutBuilder(
                             builder: (context, constraints) {
+                              final boxSize =
+                                  Size(constraints.maxWidth, constraints.maxHeight);
                               final scale = constraints.maxWidth /
                                   widget.fieldImage.defaultSize.width;
                               final anchorR = _anchorRadiusMeters(scale);
 
                               return MouseRegion(
                                 onHover: (event) {
-                                  final pos = _offsetToField(
-                                      event.localPosition, scale);
+                                  final unrotatedPos = _unrotateLocalOffset(
+                                      event.localPosition, boxSize);
+                                  final pos =
+                                      _offsetToField(unrotatedPos, scale);
                                   int? found;
                                   for (int i =
                                           widget.goal.waypoints.length - 1;
@@ -491,8 +540,10 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                 },
                                 child: GestureDetector(
                                   onTapUp: (details) {
-                                    final pos = _offsetToField(
-                                        details.localPosition, scale);
+                                    final unrotatedPos = _unrotateLocalOffset(
+                                        details.localPosition, boxSize);
+                                    final pos =
+                                        _offsetToField(unrotatedPos, scale);
 
                                     // Check if tapping an existing waypoint first
                                     for (int i =
@@ -517,8 +568,10 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                     _notifyChanged();
                                   },
                                   onSecondaryTapUp: (details) {
-                                    final pos = _offsetToField(
-                                        details.localPosition, scale);
+                                    final unrotatedPos = _unrotateLocalOffset(
+                                        details.localPosition, boxSize);
+                                    final pos =
+                                        _offsetToField(unrotatedPos, scale);
                                     for (int i =
                                             widget.goal.waypoints.length - 1;
                                         i >= 0;
@@ -542,30 +595,34 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                                       }
                                     }
                                   },
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      Positioned.fill(
-                                        child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          child: widget.fieldImage.getWidget(),
-                                        ),
-                                      ),
-                                      Positioned.fill(
-                                        child: CustomPaint(
-                                          painter: PathPainter(
-                                            colorScheme: colorScheme,
-                                            waypoints: widget.goal.waypoints,
-                                            fieldImage: widget.fieldImage,
-                                            hoveredWaypoint: _hoveredWaypoint,
-                                            selectedWaypoint:
-                                                _selectedWaypoint,
-                                            prefs: widget.prefs,
+                                  child: Transform.rotate(
+                                    angle: _viewRotationRadians,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Positioned.fill(
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            child:
+                                                widget.fieldImage.getWidget(),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                        Positioned.fill(
+                                          child: CustomPaint(
+                                            painter: PathPainter(
+                                              colorScheme: colorScheme,
+                                              waypoints: widget.goal.waypoints,
+                                              fieldImage: widget.fieldImage,
+                                              hoveredWaypoint: _hoveredWaypoint,
+                                              selectedWaypoint:
+                                                  _selectedWaypoint,
+                                              prefs: widget.prefs,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               );
