@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/goal_picker.dart';
+import 'package:pathplanner/services/global_waypoints_service.dart';
 
 class GoalRenameResult {
   final bool renamed;
@@ -28,14 +29,11 @@ class GoalPickerSyncService {
   static final Map<String, File> _pickerFilesByKey = {};
   static final Map<String, File> _goalFilesByName = {};
   static final Map<String, Goal> _canonicalGoalsByName = {};
-  static final Map<String, Future<void>> _writeQueues = {};
   static Directory? _projectDeployDir;
 
   /// Bumps whenever a canonical goal or registered picker is saved/updated,
   /// allowing live previews to refresh automatically.
   static final ValueNotifier<int> previewRevision = ValueNotifier<int>(0);
-
-  static const JsonEncoder _encoder = JsonEncoder.withIndent('  ');
 
   static void _notifyPreviewUpdated() {
     previewRevision.value++;
@@ -161,13 +159,57 @@ class GoalPickerSyncService {
     return _goalFilesByName[goalName.trim()]?.path;
   }
 
+  /// Ensures registered pickers reference the canonical Goal instance.
+  ///
+  /// This handles the case where a picker is registered before its goals
+  /// have been loaded into the canonical cache.
+  static void _linkGoalToRegisteredPickers(
+    Goal goal, {
+    String? previousName,
+    Map<String, GoalPicker>? additionalPickers,
+  }) {
+    final currentName = goal.name.trim().toLowerCase();
+    final previous = previousName?.trim().toLowerCase();
+
+    final allPickers = <String, GoalPicker>{
+      ..._pickersByKey,
+      ...?additionalPickers,
+    };
+
+    for (final picker in allPickers.values) {
+      for (int i = 0; i < picker.goals.length; i++) {
+        final pickerGoal = picker.goals[i];
+        final pickerName = pickerGoal.name.trim().toLowerCase();
+
+        final matchesCurrent =
+            currentName.isNotEmpty && pickerName == currentName;
+
+        final matchesPrevious =
+            previous != null && previous.isNotEmpty &&
+                pickerName == previous;
+
+        if (identical(pickerGoal, goal) ||
+            matchesCurrent ||
+            matchesPrevious) {
+          picker.goals[i] = goal;
+        }
+      }
+    }
+  }
+
   static void registerGoalFile(String goalName, File file, {Goal? goal}) {
     final key = goalName.trim();
     if (key.isEmpty) return;
+
     _projectDeployDir ??= _resolveDeployPathplannerDir(file.parent.parent);
     _goalFilesByName[key] = file;
+
     if (goal != null) {
       _canonicalGoalsByName[key] = goal;
+
+      // Update pickers that may have been registered before this goal.
+      _linkGoalToRegisteredPickers(goal);
+
       _notifyPreviewUpdated();
     }
   }
@@ -318,36 +360,7 @@ class GoalPickerSyncService {
   }
 
   static Future<void> _writeJsonAtomically(File targetFile, Object data) {
-    final normalizedPath = targetFile.path.toLowerCase();
-    final previous = _writeQueues[normalizedPath] ?? Future<void>.value();
-
-    final next = previous.catchError((_) {}).then((_) async {
-      await targetFile.parent.create(recursive: true);
-      final encoded = _encoder.convert(data);
-      final tempFile = File(
-        '${targetFile.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
-      );
-      await tempFile.writeAsString(encoded);
-      try {
-        await tempFile.rename(targetFile.path);
-      } on FileSystemException {
-        try {
-          if (await targetFile.exists()) {
-            await targetFile.delete();
-          }
-        } on PathNotFoundException {
-          // Already removed or replaced
-        }
-        await tempFile.rename(targetFile.path);
-      }
-    });
-
-    _writeQueues[normalizedPath] = next;
-    return next.whenComplete(() {
-      if (identical(_writeQueues[normalizedPath], next)) {
-        _writeQueues.remove(normalizedPath);
-      }
-    });
+    return FileWriteCoordinator.writeJsonAtomically(targetFile, data);
   }
 
   static Future<void> saveGoalFile(
@@ -365,6 +378,12 @@ class GoalPickerSyncService {
     if (newName.isNotEmpty) {
       _canonicalGoalsByName[newName] = goal;
     }
+
+    // Keep registered pickers linked to this canonical instance.
+    _linkGoalToRegisteredPickers(
+      goal,
+      previousName: hasValidRename ? prevName : null,
+    );
 
     File? oldFile = goalFile;
     if (oldFile == null && prevName != null && prevName.isNotEmpty) {
@@ -410,6 +429,8 @@ class GoalPickerSyncService {
         }
       } on PathNotFoundException {
         // Already removed
+      } on FileSystemException {
+        // Ignore transient Windows file lock
       }
     }
 
@@ -592,6 +613,13 @@ class GoalPickerSyncService {
       ..._pickerFilesByKey,
       ...?pickerFilesByKey,
     };
+
+    // Also link any additional pickers supplied by the caller.
+    _linkGoalToRegisteredPickers(
+      updatedGoal,
+      previousName: wasRenamed ? prevTrimmed : null,
+      additionalPickers: pickersByKey,
+    );
 
     for (final entry in activePickers.entries) {
       final key = entry.key;

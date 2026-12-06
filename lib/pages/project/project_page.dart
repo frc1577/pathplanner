@@ -779,28 +779,58 @@ class _ProjectPageState extends State<ProjectPage> {
     }
   }
 
-void _openGoal(_GoalEntry entry) async {
-    await Navigator.push(
-      this.context,
-      MaterialPageRoute(
-        builder: (context) => GoalEditorPage(
-          prefs: widget.prefs,
-          goal: entry.goal,
-          fieldImage: widget.fieldImage,
-          undoStack: widget.undoStack,
-          shortcuts: widget.shortcuts,
-          onRenamed: (value) => _renameGoal(entry, value, context),
-          onGoalChanged: () {
-            _saveGoal(entry);
-          },
-        ),
-      ),
-    );
 
-    setState(() {
-      _sortItems();
-    });
+Future<void> _openGoal(_GoalEntry entry) async {
+  // Reload the latest version from disk.
+  // GlobalWaypointsService may have updated this file while
+  // the Goal object stored in _goals was not active.
+  final file = _goalFile(entry.name);
+
+  if (await file.exists()) {
+    final raw = await file.readAsString();
+    final jsonMap = jsonDecode(raw) as Map<String, dynamic>;
+
+    if ((jsonMap['name'] as String?)?.isNotEmpty != true) {
+      jsonMap['name'] = entry.name;
+    }
+
+    // Replace the stale in-memory Goal with the latest version.
+    entry.goal = Goal.fromJson(jsonMap);
+
+    // Keep GoalPickerSyncService's canonical reference up to date.
+    GoalPickerSyncService.registerGoalFile(
+      entry.name,
+      file,
+      goal: entry.goal,
+    );
   }
+
+  if (!mounted) return;
+
+  await Navigator.push(
+    this.context,
+    MaterialPageRoute(
+      builder: (context) => GoalEditorPage(
+        prefs: widget.prefs,
+        goal: entry.goal,
+        fieldImage: widget.fieldImage,
+        undoStack: widget.undoStack,
+        shortcuts: widget.shortcuts,
+        onRenamed: (value) => _renameGoal(entry, value, context),
+        onGoalChanged: () {
+          _saveGoal(entry);
+        },
+      ),
+    ),
+  );
+
+  if (!mounted) return;
+
+  setState(() {
+    _sortItems();
+  });
+}
+
 
   /// Adds a newly created Goal from a GoalPicker into the project's Goals tab.
   /// Updates `goal.name` if a collision requires deduplicating the name.

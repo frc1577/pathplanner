@@ -11,6 +11,8 @@ class Waypoint {
   String? controllerSettingName;
   bool isLocked;
   String? linkedName;
+  String? globalWaypointId;
+  String? globalWaypointName;
 
   static Map<String, Pose2d> linked = {};
 
@@ -23,11 +25,20 @@ class Waypoint {
     this.controllerSettingName,
     this.isLocked = false,
     this.linkedName,
+    this.globalWaypointId,
+    this.globalWaypointName,
   });
+
+  bool get isGlobal =>
+    globalWaypointName != null && globalWaypointName!.trim().isNotEmpty;
 
   factory Waypoint.fromJson(Map<String, dynamic> json) {
     final rawHeading = (json['headingStratName'] as String?)?.trim();
     final rawController = (json['controllerSettingName'] as String?)?.trim();
+    final rawGlobalId =
+        (json['globalWaypointId'] ?? json['globalId'])?.toString().trim();
+    final rawGlobalName =
+        (json['globalWaypointName'] ?? json['globalName'])?.toString().trim();
 
     return Waypoint(
       anchor: Translation2d.fromJson(json['anchor'] as Map<String, dynamic>),
@@ -43,6 +54,11 @@ class Waypoint {
           : rawController,
       isLocked: (json['isLocked'] as bool?) ?? false,
       linkedName: json['linkedName'] as String?,
+      globalWaypointId:
+          (rawGlobalId == null || rawGlobalId.isEmpty) ? null : rawGlobalId,
+      globalWaypointName: (rawGlobalName == null || rawGlobalName.isEmpty)
+          ? null
+          : rawGlobalName,
     );
   }
 
@@ -56,6 +72,8 @@ class Waypoint {
       'controllerSettingName': controllerSettingName,
       'isLocked': isLocked,
       'linkedName': linkedName,
+      if (globalWaypointId != null) 'globalWaypointId': globalWaypointId,
+      if (globalWaypointName != null) 'globalWaypointName': globalWaypointName,
     };
   }
 
@@ -69,6 +87,8 @@ class Waypoint {
       controllerSettingName: controllerSettingName,
       isLocked: isLocked,
       linkedName: linkedName,
+      globalWaypointId: globalWaypointId,
+      globalWaypointName: globalWaypointName,
     );
   }
 
@@ -96,7 +116,9 @@ class Waypoint {
           headingStratName == other.headingStratName &&
           controllerSettingName == other.controllerSettingName &&
           isLocked == other.isLocked &&
-          linkedName == other.linkedName;
+          linkedName == other.linkedName &&
+          globalWaypointId == other.globalWaypointId &&
+          globalWaypointName == other.globalWaypointName;
 
   @override
   int get hashCode => Object.hash(
@@ -108,5 +130,7 @@ class Waypoint {
         controllerSettingName,
         isLocked,
         linkedName,
+        globalWaypointId,
+        globalWaypointName,
       );
 }

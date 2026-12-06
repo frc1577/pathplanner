@@ -12,6 +12,7 @@ import 'package:pathplanner/pages/nav_grid_page.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
 import 'package:pathplanner/pages/telemetry_page.dart';
 import 'package:pathplanner/pages/welcome_page.dart';
+import 'package:pathplanner/services/global_waypoints_service.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
@@ -783,6 +784,10 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       io.Directory(_pathplannerDir.path),
     );
     await GoalPickerSyncService.loadProjectAssets();
+    GlobalWaypointsService.setProjectDeployDirectory(
+      io.Directory(_pathplannerDir.path),
+    );
+    await GlobalWaypointsService.loadProjectAssets();
 
     // Assure that a navgrid file is present
     File navgridFile = fs.file(join(_pathplannerDir.path, 'navgrid.json'));
