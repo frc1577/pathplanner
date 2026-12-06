@@ -609,10 +609,18 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     if (oldIndex < 0 ||
         oldIndex >= widget.goal.waypoints.length ||
         newIndex < 0 ||
-        newIndex >= widget.goal.waypoints.length ||
+        newIndex > widget.goal.waypoints.length ||
         oldIndex == newIndex) {
       return;
     }
+
+    // ReorderableListView reports the insertion position before
+    // accounting for the item being removed.
+    if (oldIndex < newIndex) {
+      newIndex--;
+    }
+
+    if (oldIndex == newIndex) return;
 
     final before = _cloneWaypoints();
     final item = widget.goal.waypoints.removeAt(oldIndex);
@@ -964,8 +972,6 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
   Widget _buildWaypointListTile(int index, ColorScheme colorScheme) {
     final w = widget.goal.waypoints[index];
     final isSelected = _selectedWaypoint == index;
-    final canMoveUp = index > 0;
-    final canMoveDown = index < widget.goal.waypoints.length - 1;
     final linkedGlobal = _findMatchingGlobalEntry(w);
     final displayGlobalName = linkedGlobal?.name ??
         ((w.globalWaypointName?.trim().isNotEmpty ?? false)
@@ -973,7 +979,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
             : null);
 
     return Card(
-      key: ValueKey('wp_tile_${index}_${displayGlobalName ?? ''}'),
+      key: ObjectKey(w),
       elevation: 0,
       color: isSelected
           ? colorScheme.primaryContainer.withAlpha(120)
@@ -994,19 +1000,12 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: 'Move Up',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-              onPressed:
-                  canMoveUp ? () => _moveWaypoint(index, index - 1) : null,
-            ),
-            IconButton(
-              tooltip: 'Move Down',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-              onPressed:
-                  canMoveDown ? () => _moveWaypoint(index, index + 1) : null,
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(Icons.drag_handle_rounded, size: 22),
+              ),
             ),
             IconButton(
               tooltip: 'Delete Waypoint',
@@ -1015,12 +1014,14 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
               onPressed: () {
                 final before = _cloneWaypoints();
                 widget.goal.waypoints.removeAt(index);
+
                 if (_selectedWaypoint == index) {
                   _selectedWaypoint = null;
                 } else if (_selectedWaypoint != null &&
                     _selectedWaypoint! > index) {
                   _selectedWaypoint = _selectedWaypoint! - 1;
                 }
+
                 _recordUndo(before, _cloneWaypoints());
                 _notifyChanged(propagateGlobal: false);
               },
@@ -1063,8 +1064,16 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
               ],
             ),
             const SizedBox(height: 8),
-            for (int i = 0; i < widget.goal.waypoints.length; i++)
-              _buildWaypointListTile(i, colorScheme),
+            ReorderableListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: widget.goal.waypoints.length,
+              onReorder: _moveWaypoint,
+              itemBuilder: (context, index) {
+                return _buildWaypointListTile(index, colorScheme);
+              },
+            ),
           ],
         );
       },
