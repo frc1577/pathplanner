@@ -540,6 +540,16 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     if (clean.isEmpty) return;
     final prev =
         _lastKnownName.isNotEmpty ? _lastKnownName : widget.goal.name.trim();
+    if (clean.toLowerCase() != prev.toLowerCase() &&
+        GoalPickerSyncService.isDuplicateGoalName(clean,
+            currentGoal: widget.goal)) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('A goal named "$clean" already exists')),
+        );
+      }
+      return;
+    }
     widget.goal.name = clean;
     _lastKnownName = clean;
     if (mounted) {
@@ -1051,11 +1061,14 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
             ],
             Row(
               children: [
-                Text(
-                  'Waypoints (${widget.goal.waypoints.length})',
-                  style: Theme.of(context).textTheme.titleMedium,
+                Expanded(
+                  child: Text(
+                    'Waypoints (${widget.goal.waypoints.length})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
-                const Spacer(),
                 TextButton.icon(
                   onPressed: _showInsertGlobalWaypointDialog,
                   icon: const Icon(Icons.public_rounded, size: 18),

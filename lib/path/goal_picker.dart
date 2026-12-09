@@ -1,4 +1,5 @@
 import 'package:pathplanner/path/goal.dart';
+import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
@@ -28,7 +29,7 @@ class GoalPicker {
       if (item is! String) continue;
       final key = item.trim();
       if (key.isEmpty) continue;
-      resolved.add(byName[key] ?? Goal(name: key, waypoints: const []));
+      resolved.add(byName[key] ?? Goal(name: key, waypoints: <Waypoint>[]));
     }
     return resolved;
   }
@@ -50,14 +51,20 @@ class GoalPicker {
     final poseJson = json['startPose'] as Map<String, dynamic>? ?? {};
     return GoalPicker(
       startPose: Pose2d(
-        Translation2d(poseJson['x'] ?? 0, poseJson['y'] ?? 0),
-        Rotation2d.fromDegrees(poseJson['degrees'] ?? 0),
+        Translation2d(_asNum(poseJson['x']), _asNum(poseJson['y'])),
+        Rotation2d.fromDegrees(_asNum(poseJson['degrees'])),
       ),
       goals: resolveGoals(
         json['goals'] as List<dynamic>? ?? const [],
         availableGoals: availableGoals,
       ),
     );
+  }
+
+  static num _asNum(dynamic v) {
+    if (v is num) return v;
+    if (v is String) return num.tryParse(v) ?? 0;
+    return 0;
   }
 
   Map<String, dynamic> toJson() => {

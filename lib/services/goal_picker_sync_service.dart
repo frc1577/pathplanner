@@ -21,7 +21,7 @@ class GoalRenameResult {
   const GoalRenameResult.conflict(String path)
       : this._(renamed: false, conflictPath: path);
 
-  const GoalRenameResult.unchanged() : this._(renamed: true);
+  const GoalRenameResult.unchanged() : this._(renamed: false);
 }
 
 class GoalPickerSyncService {
@@ -359,6 +359,13 @@ class GoalPickerSyncService {
     return registered;
   }
 
+  static String _normPath(String path) =>
+      path.replaceAll(r'\', '/').toLowerCase();
+
+  /// True if both paths name the same file on a case-insensitive file system.
+  static bool _samePathIgnoringCase(String a, String b) =>
+      _normPath(a) == _normPath(b);
+
   static Future<void> _writeJsonAtomically(File targetFile, Object data) {
     return FileWriteCoordinator.writeJsonAtomically(targetFile, data);
   }
@@ -374,6 +381,16 @@ class GoalPickerSyncService {
         prevName.isNotEmpty &&
         newName.isNotEmpty &&
         prevName != newName;
+
+    if (hasValidRename) {
+      final owner = _canonicalGoalsByName[newName];
+      if (owner != null && !identical(owner, goal)) {
+        throw StateError(
+          'Cannot rename "$prevName" to "$newName": a goal with that name '
+          'already exists.',
+        );
+      }
+    }
 
     if (newName.isNotEmpty) {
       _canonicalGoalsByName[newName] = goal;
@@ -422,7 +439,9 @@ class GoalPickerSyncService {
     if (hasValidRename &&
         oldFile != null &&
         targetFile != null &&
-        oldFile.path.toLowerCase() != targetFile.path.toLowerCase()) {
+        oldFile.path != targetFile.path &&
+        (!_samePathIgnoringCase(oldFile.path, targetFile.path) ||
+            !Platform.isWindows && !Platform.isMacOS)) {
       try {
         if (await oldFile.exists()) {
           await oldFile.delete();
@@ -546,6 +565,14 @@ class GoalPickerSyncService {
     }
 
     final previousName = goal.name.trim();
+    final isCaseOnlyChange =
+        previousName.toLowerCase() == cleanNewName.toLowerCase();
+    if (!isCaseOnlyChange &&
+        isDuplicateGoalName(cleanNewName, currentGoal: goal)) {
+      return GoalRenameResult.conflict(
+        getGoalFilePath(cleanNewName) ?? cleanNewName,
+      );
+    }
     final currentFile = goalFile ??
         (previousName.isNotEmpty
             ? await _findExistingGoalFile(previousName)
@@ -559,7 +586,7 @@ class GoalPickerSyncService {
       targetFile = File(candidatePath);
 
       final isSameFile =
-          targetFile.path.toLowerCase() == currentFile.path.toLowerCase();
+          _samePathIgnoringCase(targetFile.path, currentFile.path);
       if (!isSameFile && await targetFile.exists()) {
         return GoalRenameResult.conflict(targetFile.path);
       }
@@ -569,12 +596,12 @@ class GoalPickerSyncService {
     await syncGoalAcrossPickersAndSave(
       updatedGoal: goal,
       previousName: previousName,
-      goalFile: targetFile ?? currentFile,
+      goalFile: currentFile,
       pickersByKey: pickersByKey,
       pickerFilesByKey: pickerFilesByKey,
     );
 
-    if (previousName.toLowerCase() == cleanNewName.toLowerCase()) {
+    if (previousName == cleanNewName) {
       return const GoalRenameResult.unchanged();
     }
     return const GoalRenameResult.success();
