@@ -9,7 +9,6 @@ import 'package:pathplanner/pages/goal_editor_page.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/widgets/editor/goalpicker_editor_page.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
-import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/goal_picker.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
@@ -1063,14 +1062,7 @@ Future<void> _openGoal(_GoalEntry entry) async {
       folder: _goalPickerFolder,
       picker: GoalPicker(
         startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
-        goals: [
-          Goal(
-            name: 'Goal 1',
-            waypoints: [
-              Waypoint(anchor: const Translation2d(4.0, 6.0)),
-            ],
-          ),
-        ],
+        goals: [],
       ),
     );
 

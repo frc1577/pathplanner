@@ -249,6 +249,35 @@ void main() {
     );
   });
 
+  testWidgets('new goal picker starts with no goals and creates no goal files',
+      (widgetTester) async {
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    await widgetTester.pumpWidget(_buildTestWidget());
+    await widgetTester.pumpAndSettle();
+
+    final goalsBefore = await fs
+        .directory(join(deployPath, 'goals'))
+        .list()
+        .where((e) => e.path.endsWith('.goal'))
+        .length;
+
+    await widgetTester.tap(find.byTooltip('Add new GoalPicker'));
+    await widgetTester.pumpAndSettle();
+
+    final saved =
+        fs.file(join(deployPath, 'goalPickers', 'New GoalPicker.goalpicker'));
+    expect(await saved.exists(), isTrue);
+    expect(jsonDecode(await saved.readAsString())['goals'], isEmpty);
+
+    final goalsAfter = await fs
+        .directory(join(deployPath, 'goals'))
+        .list()
+        .where((e) => e.path.endsWith('.goal'))
+        .length;
+    expect(goalsAfter, goalsBefore);
+  });
+
   testWidgets('duplicate goal', (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
