@@ -64,7 +64,8 @@ class FileWriteCoordinator {
         return;
       } on FileSystemException {
         if (attempt < 5) {
-          await Future<void>.delayed(Duration(milliseconds: 25 * (attempt + 1)));
+          await Future<void>.delayed(
+              Duration(milliseconds: 25 * (attempt + 1)));
         }
       }
     }
@@ -77,6 +78,32 @@ class FileWriteCoordinator {
         await _deleteTempFileWithRetry(entity);
       }
     }
+  }
+
+  /// Deletes [targetFile] after any queued writes to the same path finish.
+  static Future<void> deleteQueued(File targetFile) {
+    final normalizedPath = targetFile.path.toLowerCase();
+    final previous = _writeQueues[normalizedPath] ?? Future<void>.value();
+    final next = previous.catchError((_) {}).then((_) async {
+      for (int attempt = 0; attempt < 8; attempt++) {
+        try {
+          if (await targetFile.exists()) await targetFile.delete();
+          return;
+        } on PathNotFoundException {
+          return;
+        } on FileSystemException {
+          if (attempt == 7) rethrow;
+          await Future<void>.delayed(
+              Duration(milliseconds: 25 * (attempt + 1)));
+        }
+      }
+    });
+    _writeQueues[normalizedPath] = next;
+    return next.whenComplete(() {
+      if (identical(_writeQueues[normalizedPath], next)) {
+        _writeQueues.remove(normalizedPath);
+      }
+    });
   }
 
   static Future<void> writeJsonAtomically(File targetFile, Object data) {
@@ -116,7 +143,8 @@ class FileWriteCoordinator {
             }
           }
         }
-      } catch (_) {} finally {
+      } catch (_) {
+      } finally {
         if (tempFile != null) {
           await _deleteTempFileWithRetry(tempFile);
         }
@@ -172,8 +200,7 @@ class GlobalWaypointsService {
         waypoint.toleranceM = entry.waypoint.toleranceM;
         waypoint.toleranceDeg = entry.waypoint.toleranceDeg;
         waypoint.headingStratName = entry.waypoint.headingStratName;
-        waypoint.controllerSettingName =
-            entry.waypoint.controllerSettingName;
+        waypoint.controllerSettingName = entry.waypoint.controllerSettingName;
         waypoint.isLocked = entry.waypoint.isLocked;
       }
     }
@@ -465,7 +492,8 @@ class GlobalWaypointsService {
     if (node is List) {
       for (int i = 0; i < node.length; i++) {
         final item = node[i];
-        if (item is Map && _updateWaypointMapInJson(item, entry, previousName)) {
+        if (item is Map &&
+            _updateWaypointMapInJson(item, entry, previousName)) {
           changed = true;
         } else if (_replaceGlobalWaypointInJson(item, entry, previousName)) {
           changed = true;
