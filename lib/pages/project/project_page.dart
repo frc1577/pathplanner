@@ -11,6 +11,7 @@ import 'package:pathplanner/widgets/editor/goalpicker_editor_page.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
 import 'package:pathplanner/path/goal_picker.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
@@ -221,11 +222,26 @@ class _ProjectPageState extends State<ProjectPage> {
 
   void _saveGoal(_GoalEntry entry) {
     entry.lastModified = DateTime.now();
-    final file = _goalFile(entry.name);
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      const JsonEncoder.withIndent('  ').convert(entry.toFileJson()),
-    );
+    _writeJsonFile(_goalFile(entry.name), entry.toFileJson());
+  }
+
+  /// Writes [json] to [file], skipping the write if the content is unchanged.
+  /// File-system errors (e.g. Windows sharing violations while another
+  /// process or an async read holds the file open) are logged instead of
+  /// thrown, since this is called on every pointer move during drags; the
+  /// next change will retry the write.
+  void _writeJsonFile(File file, Map<String, dynamic> json) {
+    final content = const JsonEncoder.withIndent('  ').convert(json);
+    try {
+      if (file.existsSync()) {
+        if (file.readAsStringSync() == content) return;
+      } else {
+        file.parent.createSync(recursive: true);
+      }
+      file.writeAsStringSync(content, flush: true);
+    } on FileSystemException catch (e) {
+      Log.warning('Failed to save ${file.path}', e);
+    }
   }
 
   void _deleteGoalFile(String name) {
@@ -237,11 +253,7 @@ class _ProjectPageState extends State<ProjectPage> {
 
   void _saveGoalPicker(_GoalPickerEntry entry) {
     entry.lastModified = DateTime.now();
-    final file = _goalPickerFile(entry.name);
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      const JsonEncoder.withIndent('  ').convert(entry.toFileJson()),
-    );
+    _writeJsonFile(_goalPickerFile(entry.name), entry.toFileJson());
   }
 
   void _deleteGoalPickerFile(String name) {
