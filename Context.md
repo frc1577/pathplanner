@@ -43,18 +43,18 @@
     `test/util/path_optimizer_test.dart`, `test/trajectory/auto_simulator_test.dart`.
   - Added `test/services/physics_sim_service_test.dart`.
 
-### ⚠️ Remaining / Needs Confirmation
-- **Run tests:** Flutter isn’t available in the current environment, so tests haven’t executed.
-  - Tests attempted: waypoint, pathplanner_path, waypoints_tree, path_optimizer,
-    auto_simulator, physics_sim_service.
-  - Result: `flutter` not found.
+## Running tests
+Some tests use mockito mocks (`*.mocks.dart`). They are generated, gitignored, and
+CI (`.github/workflows/pathplanner-ci.yaml`) builds them before testing. On a fresh
+checkout, and after changing a class that has `@GenerateMocks`, run:
+
+```
+dart run build_runner build --delete-conflicting-outputs
+flutter test
+```
+
+Without the first step `main_test.dart`, `pages/telemetry_page_test.dart`,
+`widgets/pplib_update_card_test.dart` and `widgets/update_card_test.dart` fail to load.
 
 ## Notes for Next Session
-- If Flutter is available, run:
-  - `flutter test test/path/waypoint_test.dart`
-  - `flutter test test/path/pathplanner_path_test.dart`
-  - `flutter test test/widgets/editor/tree_widgets/waypoints_tree_test.dart`
-  - `flutter test test/util/path_optimizer_test.dart`
-  - `flutter test test/trajectory/auto_simulator_test.dart`
-  - `flutter test test/services/physics_sim_service_test.dart`
 - If you want tighter physics fidelity (true trapezoid timing, separate angular constraints), extend `PhysicsSimService` with dedicated angular limits and phase timings.
