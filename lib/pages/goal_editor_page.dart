@@ -940,6 +940,295 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     );
   }
 
+  void _goalSettingChanged(VoidCallback change) {
+    setState(change);
+    _notifyChanged(propagateGlobal: false);
+  }
+
+  Widget _buildSectionHeader(String title, {String? subtitle}) {
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: textTheme.titleSmall),
+          if (subtitle != null)
+            Text(
+              subtitle,
+              style: textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// A number field for a goal-level setting. Each valid edit is applied
+  /// right away, so leaving the field without pressing Enter keeps the value.
+  Widget _buildGoalNumberField({
+    required String keyName,
+    required String label,
+    required double value,
+    required ValueChanged<double> onChanged,
+    bool allowNegative = false,
+  }) {
+    return TextFormField(
+      key: ValueKey('goal_${keyName}_field'),
+      initialValue: value.toString(),
+      keyboardType:
+          TextInputType.numberWithOptions(decimal: true, signed: allowNegative),
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      validator: (val) {
+        final parsed = double.tryParse(val?.trim() ?? '');
+        if (parsed == null || !parsed.isFinite) return 'Enter a number';
+        if (!allowNegative && parsed < 0) return 'Must be ≥ 0';
+        return null;
+      },
+      onChanged: (val) {
+        final parsed = double.tryParse(val.trim());
+        if (parsed == null || !parsed.isFinite) return;
+        if (!allowNegative && parsed < 0) return;
+        if (parsed == value) return;
+        onChanged(parsed);
+      },
+    );
+  }
+
+  List<Widget> _buildGoalOptions() {
+    final goal = widget.goal;
+    final controllers =
+        ControllerSettingsStore.settings.map((e) => e.name).toList();
+    return [
+      _buildStoreDropdown(
+        label: 'Command',
+        noneLabel: 'No Command',
+        currentValue: goal.command,
+        options: CommandsStore.commands,
+        onChanged: (val) => _goalSettingChanged(() => goal.command = val ?? ''),
+      ),
+      const SizedBox(height: 8),
+      _buildStoreDropdown(
+        label: 'After Goal Command',
+        noneLabel: 'No After Goal Command',
+        currentValue: goal.afterGoalCommand,
+        options: CommandsStore.commands,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.afterGoalCommand = val ?? ''),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Transparent🧛'),
+        subtitle: const Text('Never mirrored when the auto is mirrored'),
+        value: goal.transparent,
+        onChanged: (val) => _goalSettingChanged(() => goal.transparent = val),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Distance Mode📏'),
+        subtitle: const Text('Drive an offset from where the goal starts'),
+        value: goal.withDistanceMode,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.withDistanceMode = val),
+      ),
+      if (goal.withDistanceMode) ...[
+        if (goal.waypoints.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'This goal has waypoints, so the robot drives them and ignores '
+              'distance mode. Remove the waypoints to use distance mode.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+            ),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: _buildGoalNumberField(
+                keyName: 'distanceX',
+                label: 'X (m)',
+                value: goal.distanceX,
+                allowNegative: true,
+                onChanged: (v) => _goalSettingChanged(() => goal.distanceX = v),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildGoalNumberField(
+                keyName: 'distanceY',
+                label: 'Y (m)',
+                value: goal.distanceY,
+                allowNegative: true,
+                onChanged: (v) => _goalSettingChanged(() => goal.distanceY = v),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildGoalNumberField(
+                keyName: 'distanceRot',
+                label: 'Rot (°)',
+                value: goal.distanceRotDeg,
+                allowNegative: true,
+                onChanged: (v) =>
+                    _goalSettingChanged(() => goal.distanceRotDeg = v),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _buildGoalNumberField(
+                keyName: 'distanceTolM',
+                label: 'Tolerance (m)',
+                value: goal.distanceToleranceM,
+                onChanged: (v) =>
+                    _goalSettingChanged(() => goal.distanceToleranceM = v),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildGoalNumberField(
+                keyName: 'distanceTolDeg',
+                label: 'Tolerance (°)',
+                value: goal.distanceToleranceDeg,
+                onChanged: (v) =>
+                    _goalSettingChanged(() => goal.distanceToleranceDeg = v),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _buildStoreDropdown(
+          label: 'Distance Controller Settings',
+          noneLabel: 'Default',
+          currentValue: goal.distanceControllerSettingName,
+          options: controllers,
+          onChanged: (val) => _goalSettingChanged(
+              () => goal.distanceControllerSettingName = val ?? ''),
+        ),
+        const SizedBox(height: 8),
+      ],
+    ];
+  }
+
+  List<Widget> _buildCompletionConditions() {
+    final goal = widget.goal;
+    final triggerNames = TriggersStore.triggers.map((t) => t.name).toList();
+    return [
+      _buildSectionHeader(
+        'Completion Conditions',
+        subtitle: 'The goal ends as soon as any enabled condition is met.',
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Command-Based Goal🎮'),
+        subtitle: const Text('Ends when the command ends'),
+        value: goal.commandBasedGoal,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.commandBasedGoal = val),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Finish When Drive Finishes🏁'),
+        value: goal.finishWhenDriveFinishes,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.finishWhenDriveFinishes = val),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('With Success Condition✅'),
+        value: goal.withSuccessCondition,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.withSuccessCondition = val),
+      ),
+      if (goal.withSuccessCondition) ...[
+        _buildStoreDropdown(
+          label: 'Success Condition',
+          noneLabel: 'No Trigger',
+          currentValue: goal.successCondition,
+          options: triggerNames,
+          onChanged: (val) =>
+              _goalSettingChanged(() => goal.successCondition = val ?? ''),
+        ),
+        const SizedBox(height: 8),
+      ],
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Success After Time⏱️'),
+        value: goal.withTimerSuccessCondition,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.withTimerSuccessCondition = val),
+      ),
+      if (goal.withTimerSuccessCondition) ...[
+        _buildGoalNumberField(
+          keyName: 'timerSuccess',
+          label: 'Succeed after (s)',
+          value: goal.timerSuccessSeconds,
+          onChanged: (v) =>
+              _goalSettingChanged(() => goal.timerSuccessSeconds = v),
+        ),
+        const SizedBox(height: 8),
+      ],
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('With Failure Condition❌'),
+        value: goal.withFailiureCondition,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.withFailiureCondition = val),
+      ),
+      if (goal.withFailiureCondition) ...[
+        _buildStoreDropdown(
+          label: 'Failure Condition',
+          noneLabel: 'No Trigger',
+          currentValue: goal.failiureCondition,
+          options: triggerNames,
+          onChanged: (val) =>
+              _goalSettingChanged(() => goal.failiureCondition = val ?? ''),
+        ),
+        const SizedBox(height: 8),
+      ],
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Fail After Time⌛'),
+        value: goal.withTimerFailureCondition,
+        onChanged: (val) =>
+            _goalSettingChanged(() => goal.withTimerFailureCondition = val),
+      ),
+      if (goal.withTimerFailureCondition) ...[
+        _buildGoalNumberField(
+          keyName: 'timerFailure',
+          label: 'Fail after (s)',
+          value: goal.timerFailureSeconds,
+          onChanged: (v) =>
+              _goalSettingChanged(() => goal.timerFailureSeconds = v),
+        ),
+        const SizedBox(height: 8),
+      ],
+      if (goal.hasAnyFailureCondition)
+        _buildStoreDropdown(
+          label: 'Backup Goal',
+          noneLabel: 'No Backup Goal',
+          currentValue: goal.backUpGoal,
+          options: NamedGoalsStore.namedGoals
+              .map((g) => g.name)
+              .where((name) => name != goal.name.trim())
+              .toList(),
+          onChanged: (val) =>
+              _goalSettingChanged(() => goal.backUpGoal = val ?? ''),
+        ),
+    ];
+  }
+
   Widget _buildStoreDropdown({
     required String label,
     required String noneLabel,
@@ -1378,94 +1667,9 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    _buildStoreDropdown(
-                      label: 'Command',
-                      noneLabel: 'No Command',
-                      currentValue: widget.goal.command,
-                      options: CommandsStore.commands,
-                      onChanged: (val) {
-                        widget.goal.command = val ?? '';
-                        _notifyChanged(propagateGlobal: false);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Command-Based Goal🎮'),
-                      value: widget.goal.commandBasedGoal,
-                      onChanged: (val) {
-                        widget.goal.commandBasedGoal = val;
-                        _notifyChanged(propagateGlobal: false);
-                      },
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Finish When Drive Finishes🏁'),
-                      value: widget.goal.finishWhenDriveFinishes,
-                      onChanged: (val) {
-                        widget.goal.finishWhenDriveFinishes = val;
-                        _notifyChanged(propagateGlobal: false);
-                      },
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('With Success Condition✅'),
-                      value: widget.goal.withSuccessCondition,
-                      onChanged: (val) {
-                        widget.goal.withSuccessCondition = val;
-                        _notifyChanged(propagateGlobal: false);
-                      },
-                    ),
-                    if (widget.goal.withSuccessCondition) ...[
-                      _buildStoreDropdown(
-                        label: 'Success Condition',
-                        noneLabel: 'No Trigger',
-                        currentValue: widget.goal.successCondition,
-                        options:
-                            TriggersStore.triggers.map((t) => t.name).toList(),
-                        onChanged: (val) {
-                          widget.goal.successCondition = val ?? '';
-                          _notifyChanged(propagateGlobal: false);
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('With Failure Condition❌'),
-                      value: widget.goal.withFailiureCondition,
-                      onChanged: (val) {
-                        widget.goal.withFailiureCondition = val;
-                        _notifyChanged(propagateGlobal: false);
-                      },
-                    ),
-                    if (widget.goal.withFailiureCondition) ...[
-                      _buildStoreDropdown(
-                        label: 'Failure Condition',
-                        noneLabel: 'No Trigger',
-                        currentValue: widget.goal.failiureCondition,
-                        options:
-                            TriggersStore.triggers.map((t) => t.name).toList(),
-                        onChanged: (val) {
-                          widget.goal.failiureCondition = val ?? '';
-                          _notifyChanged(propagateGlobal: false);
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      _buildStoreDropdown(
-                        label: 'Backup Goal',
-                        noneLabel: 'No Backup Goal',
-                        currentValue: widget.goal.backUpGoal,
-                        options: NamedGoalsStore.namedGoals
-                            .map((g) => g.name)
-                            .where((name) => name != widget.goal.name.trim())
-                            .toList(),
-                        onChanged: (val) {
-                          widget.goal.backUpGoal = val ?? '';
-                          _notifyChanged(propagateGlobal: false);
-                        },
-                      ),
-                    ],
+                    ..._buildGoalOptions(),
+                    const Divider(height: 24),
+                    ..._buildCompletionConditions(),
                     const Divider(height: 24),
                     _buildWaypointsSection(colorScheme),
                   ],
