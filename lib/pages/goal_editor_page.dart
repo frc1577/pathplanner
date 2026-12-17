@@ -972,7 +972,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     required String label,
     required double value,
     required ValueChanged<double> onChanged,
-    bool allowNegative = false,
+    bool allowNegative = true,
   }) {
     return TextFormField(
       key: ValueKey('goal_${keyName}_field'),
