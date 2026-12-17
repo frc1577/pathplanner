@@ -12,6 +12,7 @@ import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/widgets/editor/goalpicker_editor_page.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
 import 'package:pathplanner/path/goal_picker.dart';
+import 'package:pathplanner/path/goal_preview.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/global_waypoints_service.dart';
 import 'package:pathplanner/services/log.dart';
@@ -1010,13 +1011,11 @@ class _ProjectPageState extends State<ProjectPage> {
   Widget _buildGoalPickerCard(int i, BuildContext context) {
     final entry = _goalPickers[i];
 
-    // Preview startPose + each goal's waypoints on the field thumbnail
+    // Preview each goal from where the previous one ended, like the robot
     final previewPaths = <List<Translation2d>>[
-      for (final goal in entry.picker.goals)
-        [
-          entry.picker.startPose.translation,
-          ...goal.waypoints.map((w) => w.anchor),
-        ],
+      for (final segment
+          in buildGoalPreview(entry.picker.startPose, entry.picker.goals))
+        if (segment.kind != GoalPreviewKind.hold) segment.points,
     ];
 
     final card = ProjectItemCard(

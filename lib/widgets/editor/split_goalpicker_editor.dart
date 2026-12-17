@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:multi_split_view/multi_split_view.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/goal_picker.dart';
+import 'package:pathplanner/path/goal_preview.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/robot_features/feature.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
@@ -1074,15 +1075,17 @@ class _GoalPickerPainter extends CustomPainter {
         prefs.getBool(PrefsKeys.hidePointsAndTolerances) ??
             Defaults.hidePointsAndTolerances;
 
-    for (int i = 0; i < goalPicker.goals.length; i++) {
+    final segments = buildGoalPreview(goalPicker.startPose, goalPicker.goals);
+    for (int i = 0; i < segments.length; i++) {
       if (hideOtherGoalsOnHover &&
           hoveredGoalIndex != null &&
           hoveredGoalIndex != i) {
         continue;
       }
 
-      final goal = goalPicker.goals[i];
-      if (goal.waypoints.isEmpty) continue;
+      final segment = segments[i];
+      // A goal that holds its pose draws nothing.
+      if (segment.kind == GoalPreviewKind.hold) continue;
 
       final isHovered = hoveredGoalIndex == i;
       final color = isHovered ? Colors.orange : colorScheme.secondary;
@@ -1092,17 +1095,18 @@ class _GoalPickerPainter extends CustomPainter {
         ..color = color
         ..strokeWidth = isHovered ? 3.5 : 2.0;
 
-      final path = Path()..moveTo(startOffset.dx, startOffset.dy);
-      for (final w in goal.waypoints) {
+      final first = PathPainterUtil.pointToPixelOffset(
+          segment.points.first, scale, fieldImage);
+      final path = Path()..moveTo(first.dx, first.dy);
+      for (final point in segment.points.skip(1)) {
         final pt =
-            PathPainterUtil.pointToPixelOffset(w.anchor, scale, fieldImage);
+            PathPainterUtil.pointToPixelOffset(point, scale, fieldImage);
         path.lineTo(pt.dx, pt.dy);
       }
       canvas.drawPath(path, linePaint);
 
-      final lastWp = goal.waypoints.last;
       PathPainterUtil.paintRobotOutline(
-        Pose2d(lastWp.anchor, Rotation2d()),
+        segment.end,
         fieldImage,
         robotConfig.bumperSize,
         robotConfig.bumperOffset,
@@ -1114,10 +1118,11 @@ class _GoalPickerPainter extends CustomPainter {
       );
 
       if (!hidePoints) {
-        for (int wIdx = 0; wIdx < goal.waypoints.length; wIdx++) {
-          final w = goal.waypoints[wIdx];
-          final wpOffset =
-              PathPainterUtil.pointToPixelOffset(w.anchor, scale, fieldImage);
+        // The first point is where the goal starts, not one of its targets.
+        final targets = segment.points.skip(1).toList();
+        for (int wIdx = 0; wIdx < targets.length; wIdx++) {
+          final wpOffset = PathPainterUtil.pointToPixelOffset(
+              targets[wIdx], scale, fieldImage);
           final radius =
               PathPainterUtil.uiPointSizeToPixels(22, scale, fieldImage);
 
@@ -1125,7 +1130,7 @@ class _GoalPickerPainter extends CustomPainter {
             ..style = PaintingStyle.fill
             ..color = isHovered
                 ? Colors.orange
-                : (wIdx == goal.waypoints.length - 1
+                : (wIdx == targets.length - 1
                     ? Colors.red
                     : colorScheme.secondary);
           canvas.drawCircle(wpOffset, radius, fillPaint);
