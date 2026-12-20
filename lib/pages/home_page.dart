@@ -253,7 +253,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             Expanded(
               child: Text(
                 _projectDir == null
-                    ? 'PathPlanner'
+                    ? 'SPath'
                     : basename(_projectDir!.path),
                 style:
                     const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
