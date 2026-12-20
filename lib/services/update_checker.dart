@@ -15,6 +15,9 @@ class UpdateChecker {
   UpdateChecker() : _github = GitHub();
 
   Future<bool> isGuiUpdateAvailable(String currentVersion) async {
+    // SPath is a separate app; don't point users at upstream PathPlanner releases.
+    return false;
+    // ignore: dead_code
     try {
       Release latestRelease = await _github.repositories
           .getLatestRelease(RepositorySlug('mjansen4857', 'pathplanner'));

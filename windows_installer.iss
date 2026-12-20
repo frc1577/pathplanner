@@ -1,15 +1,15 @@
-#define MyAppName "PathPlanner"
-#define MyAppFolderName "PathPlanner"
-#define MyAppPublisher "mjansen4857"
-#define MyAppURL "https://github.com/mjansen4857/pathplanner/"
-#define MyAppExeName "pathplanner.exe"
-#define AppVersionName GetStringFileInfo('build\windows\x64\runner\Release\pathplanner.exe', 'ProductVersion')
-#define ApplicationVersion GetVersionNumbersString('build\windows\x64\runner\Release\pathplanner.exe')
+#define MyAppName "SPath"
+#define MyAppFolderName "SPath"
+#define MyAppPublisher "guywex"
+#define MyAppURL "https://github.com/frc1577/pathplanner/"
+#define MyAppExeName "spath.exe"
+#define AppVersionName GetStringFileInfo('build\windows\x64\runner\Release\spath.exe', 'ProductVersion')
+#define ApplicationVersion GetVersionNumbersString('build\windows\x64\runner\Release\spath.exe')
 
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
 ; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
-AppId={{50e91c84-f63c-496e-8dc8-8ecdf060694c}
+AppId={{fbd5724d-ebb6-4544-85c3-b10831dff1d0}
 AppName={#MyAppName}
 AppVersion={#ApplicationVersion}
 AppVerName={#MyAppName} {#AppVersionName}
@@ -32,7 +32,7 @@ LicenseFile=LICENSE
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=build\windows\x64\installer
-OutputBaseFilename=pathplanner-setup
+OutputBaseFilename=spath-setup
 SetupIconFile=windows\icon.ico
 Compression=lzma
 SolidCompression=yes
