@@ -21,7 +21,7 @@ class _UpdateCardState extends State<UpdateCard> with TickerProviderStateMixin {
   late Animation<Offset> _offsetAnimation;
   bool _visibile = false;
   final String _releaseURL =
-      'https://github.com/mjansen4857/pathplanner/releases/latest';
+      'https://github.com/frc1577/pathplanner/releases/latest';
 
   @override
   void initState() {
@@ -70,7 +70,7 @@ class _UpdateCardState extends State<UpdateCard> with TickerProviderStateMixin {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'PathPlanner update available!',
+                    'SPath update available!',
                     style:
                         TextStyle(fontSize: 18, color: colorScheme.onSurface),
                   ),

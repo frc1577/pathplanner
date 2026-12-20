@@ -29,17 +29,17 @@ void main() {
     ));
 
     // Card initially hidden
-    expect(find.text('PathPlanner update available!'), findsNothing);
+    expect(find.text('SPath update available!'), findsNothing);
 
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('PathPlanner update available!'), findsOneWidget);
+    expect(find.text('SPath update available!'), findsOneWidget);
     expect(find.text('Update'), findsOneWidget);
     expect(find.text('Dismiss'), findsOneWidget);
 
     await widgetTester.tap(find.text('Dismiss'));
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('PathPlanner update available!'), findsNothing);
+    expect(find.text('SPath update available!'), findsNothing);
   });
 }
