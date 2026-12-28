@@ -5,9 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:function_tree/function_tree.dart';
 import 'package:path/path.dart';
 import 'package:pathplanner/pathfinding/nav_grid.dart';
-import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
-import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/widgets/number_text_field.dart';
 
 class NavGridPage extends StatefulWidget {
@@ -286,6 +284,18 @@ class _NavigationPainter extends CustomPainter {
     required this.nodeSizeMeters,
   });
 
+  /// Nav grid cells are indexed from the bottom left corner of the field, not
+  /// from the center like field poses. This must stay the inverse of
+  /// [_NavGridPageState._xPixelsToMeters] and `_yPixelsToMeters`.
+  Offset _gridToPixels(num x, num y) {
+    final ppm = fieldImage.pixelsPerMeter;
+    return Offset(
+      (x + fieldImage.marginMeters) * ppm * scale,
+      (fieldImage.defaultSize.height - (y + fieldImage.marginMeters) * ppm) *
+          scale,
+    );
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     scale = size.width / fieldImage.defaultSize.width;
@@ -300,15 +310,9 @@ class _NavigationPainter extends CustomPainter {
 
     for (int row = 0; row < grid.length; row++) {
       for (int col = 0; col < grid[row].length; col++) {
-        Offset tl = PathPainterUtil.pointToPixelOffset(
-            Translation2d(col * nodeSizeMeters, row * nodeSizeMeters),
-            scale,
-            fieldImage);
-        Offset br = PathPainterUtil.pointToPixelOffset(
-            Translation2d(
-                (col + 1) * nodeSizeMeters, (row + 1) * nodeSizeMeters),
-            scale,
-            fieldImage);
+        Offset tl = _gridToPixels(col * nodeSizeMeters, row * nodeSizeMeters);
+        Offset br = _gridToPixels(
+            (col + 1) * nodeSizeMeters, (row + 1) * nodeSizeMeters);
 
         if (grid[row][col]) {
           canvas.drawRect(Rect.fromPoints(tl, br), fillPaint);

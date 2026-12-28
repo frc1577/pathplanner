@@ -90,6 +90,19 @@ void main() {
     await widgetTester.tapAt(const Offset(200, 200));
     await widgetTester.pump();
 
+    // The filled cell must be drawn where the tap landed.
+    final canvasFinder = find.descendant(
+        of: find.byType(InteractiveViewer), matching: find.byType(CustomPaint));
+    final RenderBox canvasBox = widgetTester.renderObject(canvasFinder);
+    final localTap = canvasBox.globalToLocal(const Offset(200, 200));
+    expect(
+        canvasBox,
+        paints
+          ..something((method, args) =>
+              method == #drawRect &&
+              (args[1] as Paint).style == PaintingStyle.fill &&
+              (args[0] as Rect).contains(localTap)));
+
     NavGrid editedGrid = NavGrid.fromJson(jsonDecode(
         fs.file(join(deployPath, 'navgrid.json')).readAsStringSync()));
     expect(editedGrid, isNot(grid));

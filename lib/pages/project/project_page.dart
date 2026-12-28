@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
+import 'dart:math' show pi;
 
 import 'package:file/file.dart';
+import 'package:file/local.dart';
 import 'package:flutter/material.dart';
 import 'package:multi_split_view/multi_split_view.dart';
 import 'package:path/path.dart';
@@ -9,9 +12,11 @@ import 'package:pathplanner/pages/goal_editor_page.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/widgets/editor/goalpicker_editor_page.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
-import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/goal_picker.dart';
+import 'package:pathplanner/path/goal_preview.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/services/global_waypoints_service.dart';
+import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
@@ -222,34 +227,54 @@ class _ProjectPageState extends State<ProjectPage> {
 
   void _saveGoal(_GoalEntry entry) {
     entry.lastModified = DateTime.now();
-    final file = _goalFile(entry.name);
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      const JsonEncoder.withIndent('  ').convert(entry.toFileJson()),
-    );
+    _writeJsonFile(_goalFile(entry.name), entry.toFileJson());
+  }
+
+  /// Writes [json] to [file]. On the real file system this goes through
+  /// [FileWriteCoordinator], the same per-path write queue that
+  /// GoalPickerSyncService uses for goal and picker files. Every edit triggers
+  /// both save paths, so writing directly here would race the service's
+  /// temp-file rename/delete. On Windows that race shows up as a sharing
+  /// violation (errno 32), especially right after a rename.
+  void _writeJsonFile(File file, Map<String, dynamic> json) {
+    if (fs is LocalFileSystem) {
+      unawaited(
+          FileWriteCoordinator.writeJsonAtomically(io.File(file.path), json)
+              .catchError(
+                  (Object e) => Log.warning('Failed to save ${file.path}', e)));
+      return;
+    }
+    try {
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(json));
+    } on FileSystemException catch (e) {
+      Log.warning('Failed to save ${file.path}', e);
+    }
+  }
+
+  /// Deletes [file], queued behind any pending coordinated write to it so a
+  /// late write can't resurrect a renamed or deleted file.
+  void _deleteFile(File file) {
+    if (fs is LocalFileSystem) {
+      unawaited(FileWriteCoordinator.deleteQueued(io.File(file.path))
+          .catchError(
+              (Object e) => Log.warning('Failed to delete ${file.path}', e)));
+      return;
+    }
+    if (file.existsSync()) file.deleteSync();
   }
 
   void _deleteGoalFile(String name) {
-    final file = _goalFile(name);
-    if (file.existsSync()) {
-      file.deleteSync();
-    }
+    _deleteFile(_goalFile(name));
   }
 
   void _saveGoalPicker(_GoalPickerEntry entry) {
     entry.lastModified = DateTime.now();
-    final file = _goalPickerFile(entry.name);
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      const JsonEncoder.withIndent('  ').convert(entry.toFileJson()),
-    );
+    _writeJsonFile(_goalPickerFile(entry.name), entry.toFileJson());
   }
 
   void _deleteGoalPickerFile(String name) {
-    final file = _goalPickerFile(name);
-    if (file.existsSync()) {
-      file.deleteSync();
-    }
+    _deleteFile(_goalPickerFile(name));
   }
 
   Future<void> _load() async {
@@ -337,7 +362,7 @@ class _ProjectPageState extends State<ProjectPage> {
         final defaultPicker = _GoalPickerEntry(
           name: 'Example GoalPicker',
           picker: GoalPicker(
-            startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
+            startPose: const Pose2d(Translation2d(6.27, -2.97), Rotation2d(pi)),
             goals: [
               _goals.first.goal.clone(),
             ],
@@ -405,102 +430,103 @@ class _ProjectPageState extends State<ProjectPage> {
             padding: const EdgeInsets.all(16.0),
             child: FloatingActionButton(
               clipBehavior: Clip.antiAlias,
-              tooltip: 'Manage Strats, ControllerSettings, Commands, Triggers, and Linked Waypoints',
+              tooltip:
+                  'Manage Strats, ControllerSettings, Commands, Triggers, and Linked Waypoints',
               backgroundColor: colorScheme.surface,
               foregroundColor: colorScheme.onSurface,
               onPressed: () => showDialog(
                 context: context,
-              builder: (BuildContext context) => ManagementDialog(
-                projectDir: widget.pathplannerDirectory.path,
-                onLinkedRenamed: (String oldName, String newName) {
-                  setState(() {
-                    Pose2d? pose = Waypoint.linked.remove(oldName);
-                    if (pose != null) {
-                      Waypoint.linked[newName] = pose;
-                      _syncLinkedWaypoints();
-                    }
-                  });
-                },
-                onLinkedDeleted: (String name) {
-                  setState(() {
-                    Waypoint.linked.remove(name);
-                    for (final entry in _goals) {
-                      bool changed = false;
-                      for (final w in entry.goal.waypoints) {
-                        if (w.linkedName == name) {
-                          w.linkedName = null;
-                          changed = true;
-                        }
+                builder: (BuildContext context) => ManagementDialog(
+                  projectDir: widget.pathplannerDirectory.path,
+                  onLinkedRenamed: (String oldName, String newName) {
+                    setState(() {
+                      Pose2d? pose = Waypoint.linked.remove(oldName);
+                      if (pose != null) {
+                        Waypoint.linked[newName] = pose;
+                        _syncLinkedWaypoints();
                       }
-                      if (changed) _saveGoal(entry);
-                    }
-                    for (final gpEntry in _goalPickers) {
-                      bool changed = false;
-                      for (final g in gpEntry.picker.goals) {
-                        for (final w in g.waypoints) {
+                    });
+                  },
+                  onLinkedDeleted: (String name) {
+                    setState(() {
+                      Waypoint.linked.remove(name);
+                      for (final entry in _goals) {
+                        bool changed = false;
+                        for (final w in entry.goal.waypoints) {
                           if (w.linkedName == name) {
                             w.linkedName = null;
                             changed = true;
                           }
                         }
+                        if (changed) _saveGoal(entry);
                       }
-                      if (changed) _saveGoalPicker(gpEntry);
-                    }
-                  });
-                },
-                onControllerSettingDeleted: (String name) {
-                  setState(() {
-                    for (final entry in _goals) {
-                      bool changed = false;
-                      for (final w in entry.goal.waypoints) {
-                        if (w.controllerSettingName == name) {
-                          w.controllerSettingName = null;
-                          changed = true;
+                      for (final gpEntry in _goalPickers) {
+                        bool changed = false;
+                        for (final g in gpEntry.picker.goals) {
+                          for (final w in g.waypoints) {
+                            if (w.linkedName == name) {
+                              w.linkedName = null;
+                              changed = true;
+                            }
+                          }
                         }
+                        if (changed) _saveGoalPicker(gpEntry);
                       }
-                      if (changed) _saveGoal(entry);
-                    }
-                    for (final gpEntry in _goalPickers) {
-                      bool changed = false;
-                      for (final g in gpEntry.picker.goals) {
-                        for (final w in g.waypoints) {
+                    });
+                  },
+                  onControllerSettingDeleted: (String name) {
+                    setState(() {
+                      for (final entry in _goals) {
+                        bool changed = false;
+                        for (final w in entry.goal.waypoints) {
                           if (w.controllerSettingName == name) {
                             w.controllerSettingName = null;
                             changed = true;
                           }
                         }
+                        if (changed) _saveGoal(entry);
                       }
-                      if (changed) _saveGoalPicker(gpEntry);
-                    }
-                  });
-                },
-                onHeadingStratDeleted: (String name) {
-                  setState(() {
-                    for (final entry in _goals) {
-                      bool changed = false;
-                      for (final w in entry.goal.waypoints) {
-                        if (w.headingStratName == name) {
-                          w.headingStratName = null;
-                          changed = true;
+                      for (final gpEntry in _goalPickers) {
+                        bool changed = false;
+                        for (final g in gpEntry.picker.goals) {
+                          for (final w in g.waypoints) {
+                            if (w.controllerSettingName == name) {
+                              w.controllerSettingName = null;
+                              changed = true;
+                            }
+                          }
                         }
+                        if (changed) _saveGoalPicker(gpEntry);
                       }
-                      if (changed) _saveGoal(entry);
-                    }
-                    for (final gpEntry in _goalPickers) {
-                      bool changed = false;
-                      for (final g in gpEntry.picker.goals) {
-                        for (final w in g.waypoints) {
+                    });
+                  },
+                  onHeadingStratDeleted: (String name) {
+                    setState(() {
+                      for (final entry in _goals) {
+                        bool changed = false;
+                        for (final w in entry.goal.waypoints) {
                           if (w.headingStratName == name) {
                             w.headingStratName = null;
                             changed = true;
                           }
                         }
+                        if (changed) _saveGoal(entry);
                       }
-                      if (changed) _saveGoalPicker(gpEntry);
-                    }
-                  });
-                },
-              ),
+                      for (final gpEntry in _goalPickers) {
+                        bool changed = false;
+                        for (final g in gpEntry.picker.goals) {
+                          for (final w in g.waypoints) {
+                            if (w.headingStratName == name) {
+                              w.headingStratName = null;
+                              changed = true;
+                            }
+                          }
+                        }
+                        if (changed) _saveGoalPicker(gpEntry);
+                      }
+                    });
+                  },
+                ),
               ),
               child: Stack(
                 children: [
@@ -519,7 +545,8 @@ class _ProjectPageState extends State<ProjectPage> {
     for (final entry in _goals) {
       bool changed = false;
       for (final w in entry.goal.waypoints) {
-        if (w.linkedName != null && Waypoint.linked.containsKey(w.linkedName!)) {
+        if (w.linkedName != null &&
+            Waypoint.linked.containsKey(w.linkedName!)) {
           final link = Waypoint.linked[w.linkedName!]!;
           if (link.translation.getDistance(w.anchor) >= 0.01) {
             w.move(link.translation.x, link.translation.y);
@@ -779,7 +806,33 @@ class _ProjectPageState extends State<ProjectPage> {
     }
   }
 
-void _openGoal(_GoalEntry entry) async {
+  Future<void> _openGoal(_GoalEntry entry) async {
+    // Reload the latest version from disk.
+    // GlobalWaypointsService may have updated this file while
+    // the Goal object stored in _goals was not active.
+    final file = _goalFile(entry.name);
+
+    if (await file.exists()) {
+      final raw = await file.readAsString();
+      final jsonMap = jsonDecode(raw) as Map<String, dynamic>;
+
+      if ((jsonMap['name'] as String?)?.isNotEmpty != true) {
+        jsonMap['name'] = entry.name;
+      }
+
+      // Replace the stale in-memory Goal with the latest version.
+      entry.goal = Goal.fromJson(jsonMap);
+
+      // Keep GoalPickerSyncService's canonical reference up to date.
+      GoalPickerSyncService.registerGoalFile(
+        entry.name,
+        file,
+        goal: entry.goal,
+      );
+    }
+
+    if (!mounted) return;
+
     await Navigator.push(
       this.context,
       MaterialPageRoute(
@@ -796,6 +849,8 @@ void _openGoal(_GoalEntry entry) async {
         ),
       ),
     );
+
+    if (!mounted) return;
 
     setState(() {
       _sortItems();
@@ -939,10 +994,8 @@ void _openGoal(_GoalEntry entry) async {
                       children: [
                         for (int i = 0; i < _goalPickers.length; i++)
                           if (_goalPickers[i].folder == _goalPickerFolder &&
-                              _goalPickers[i]
-                                  .name
-                                  .toLowerCase()
-                                  .contains(_goalPickerSearchQuery.toLowerCase()))
+                              _goalPickers[i].name.toLowerCase().contains(
+                                  _goalPickerSearchQuery.toLowerCase()))
                             _buildGoalPickerCard(i, context),
                       ],
                     ),
@@ -959,13 +1012,11 @@ void _openGoal(_GoalEntry entry) async {
   Widget _buildGoalPickerCard(int i, BuildContext context) {
     final entry = _goalPickers[i];
 
-    // Preview startPose + each goal's waypoints on the field thumbnail
+    // Preview each goal from where the previous one ended, like the robot
     final previewPaths = <List<Translation2d>>[
-      for (final goal in entry.picker.goals)
-        [
-          entry.picker.startPose.translation,
-          ...goal.waypoints.map((w) => w.anchor),
-        ],
+      for (final segment
+          in buildGoalPreview(entry.picker.startPose, entry.picker.goals))
+        if (segment.kind != GoalPreviewKind.hold) segment.points,
     ];
 
     final card = ProjectItemCard(
@@ -1032,15 +1083,8 @@ void _openGoal(_GoalEntry entry) async {
       name: name,
       folder: _goalPickerFolder,
       picker: GoalPicker(
-        startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
-        goals: [
-          Goal(
-            name: 'Goal 1',
-            waypoints: [
-              Waypoint(anchor: const Translation2d(0, 0)),
-            ],
-          ),
-        ],
+        startPose: const Pose2d(Translation2d(6.27, -2.97), Rotation2d(pi)),
+        goals: [],
       ),
     );
 

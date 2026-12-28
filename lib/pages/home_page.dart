@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' as io;
 
 import 'package:file/file.dart';
 import 'package:file/local.dart';
@@ -12,14 +12,16 @@ import 'package:pathplanner/pages/nav_grid_page.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
 import 'package:pathplanner/pages/telemetry_page.dart';
 import 'package:pathplanner/pages/welcome_page.dart';
+import 'package:pathplanner/services/global_waypoints_service.dart';
+import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/services/stores_Service.dart';
 import 'package:pathplanner/services/update_checker.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/widgets/custom_appbar.dart';
-import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/widgets/dialogs/settings_dialog.dart';
+import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/widgets/pplib_update_card.dart';
 import 'package:pathplanner/widgets/update_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,7 +57,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   late Directory _pathplannerDir;
   late Directory _choreoDir;
   final SecureBookmarks? _bookmarks =
-      Platform.isMacOS ? SecureBookmarks() : null;
+      io.Platform.isMacOS ? SecureBookmarks() : null;
   final List<FieldImage> _fieldImages = FieldImage.offialFields();
   FieldImage? _fieldImage;
   late AnimationController _animController;
@@ -83,7 +85,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
     _loadFieldImages().then((_) async {
       String? projectDir = widget.prefs.getString(PrefsKeys.currentProjectDir);
-      if (projectDir != null && Platform.isMacOS && fs is LocalFileSystem) {
+      if (projectDir != null && io.Platform.isMacOS && fs is LocalFileSystem) {
         if (widget.prefs.getString(PrefsKeys.macOSBookmark) != null) {
           try {
             await _bookmarks!.resolveBookmark(
@@ -211,7 +213,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    if (Platform.isMacOS && _projectDir != null) {
+    if (io.Platform.isMacOS && _projectDir != null) {
       _bookmarks!
           .stopAccessingSecurityScopedResource(fs.file(_projectDir!.path));
     }
@@ -251,7 +253,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             Expanded(
               child: Text(
                 _projectDir == null
-                    ? 'PathPlanner'
+                    ? 'SPath'
                     : basename(_projectDir!.path),
                 style:
                     const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
@@ -757,7 +759,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Future<void> _initFromProjectDir(String projectDir) async {
     widget.prefs.setString(PrefsKeys.currentProjectDir, projectDir);
 
-    if (Platform.isMacOS) {
+    if (io.Platform.isMacOS) {
       // Bookmark project on macos so it can be accessed again later
       String bookmark = await _bookmarks!.bookmark(fs.file(projectDir));
       widget.prefs.setString(PrefsKeys.macOSBookmark, bookmark);
@@ -778,6 +780,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     });
 
     await _pathplannerDir.create(recursive: true);
+    GoalPickerSyncService.setProjectDeployDirectory(
+      io.Directory(_pathplannerDir.path),
+    );
+    await GoalPickerSyncService.loadProjectAssets();
+    GlobalWaypointsService.setProjectDeployDirectory(
+      io.Directory(_pathplannerDir.path),
+    );
+    await GlobalWaypointsService.loadProjectAssets();
 
     // Assure that a navgrid file is present
     File navgridFile = fs.file(join(_pathplannerDir.path, 'navgrid.json'));

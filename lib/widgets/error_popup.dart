@@ -12,7 +12,7 @@ class ErrorPopup extends StatelessWidget {
   late final Color _teamColor;
 
   static const String _reportURL =
-      'https://github.com/mjansen4857/pathplanner/issues/new?assignees=&labels=bug&projects=&template=bug_report.md&title=';
+      'https://github.com/frc1577/pathplanner/issues/new?assignees=&labels=bug&projects=&template=bug_report.md&title=';
 
   ErrorPopup({
     super.key,
