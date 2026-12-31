@@ -424,13 +424,13 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     final double step = _snapToGrid ? _gridSpacingMeters : _arrowStepMeters;
 
     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      dx = -step;
-    } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
       dx = step;
+    } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      dx = -step;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      dy = step;
-    } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
       dy = -step;
+    } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      dy = step;
     } else {
       return KeyEventResult.ignored;
     }
@@ -972,7 +972,7 @@ class _GoalEditorPageState extends State<GoalEditorPage> {
     required String label,
     required double value,
     required ValueChanged<double> onChanged,
-    bool allowNegative = true,
+    bool allowNegative = false,
   }) {
     return TextFormField(
       key: ValueKey('goal_${keyName}_field'),

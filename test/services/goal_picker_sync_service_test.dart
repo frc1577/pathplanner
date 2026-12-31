@@ -74,12 +74,12 @@ void main() {
 
     setUp(() {
       GoalPickerSyncService.resetProjectState();
-      goalsDir = Directory('${tempDir.path}/deploy/pathplanner/goals')
+      goalsDir = Directory('${tempDir.path}/deploy/SPath/goals')
         ..createSync(recursive: true);
-      Directory('${tempDir.path}/deploy/pathplanner/goalPickers')
+      Directory('${tempDir.path}/deploy/SPath/goalPickers')
           .createSync(recursive: true);
       GoalPickerSyncService.setProjectDeployDirectory(
-          Directory('${tempDir.path}/deploy/pathplanner'));
+          Directory('${tempDir.path}/deploy/SPath'));
     });
 
     tearDown(GoalPickerSyncService.resetProjectState);
@@ -136,7 +136,7 @@ void main() {
       final fa = await writeGoal(a);
       final picker = makePicker([a]);
       final pf =
-          File('${tempDir.path}/deploy/pathplanner/goalPickers/p.goalpicker');
+          File('${tempDir.path}/deploy/SPath/goalPickers/p.goalpicker');
       await pf.writeAsString(jsonEncode(picker.toJson()));
       GoalPickerSyncService.registerPicker('p', picker, file: pf);
 
@@ -169,12 +169,12 @@ void main() {
     test('loadProjectAssets skips malformed files and uses filename fallback',
         () async {
       GoalPickerSyncService.setProjectDeployDirectory(
-          Directory('${tempDir.path}/deploy/pathplanner'));
+          Directory('${tempDir.path}/deploy/SPath'));
       File('${goalsDir.path}/broken.goal').writeAsStringSync('{not json');
       final unnamed = makeGoal('', 3).toJson();
       File('${goalsDir.path}/Fallback.goal')
           .writeAsStringSync(jsonEncode(unnamed));
-      File('${tempDir.path}/deploy/pathplanner/goalPickers/x.goalpicker')
+      File('${tempDir.path}/deploy/SPath/goalPickers/x.goalpicker')
           .writeAsStringSync(jsonEncode({
         'goals': ['Fallback', 'Ghost']
       }));

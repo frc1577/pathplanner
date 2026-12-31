@@ -6,6 +6,11 @@ import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 
 class PathPainterUtil {
+  /// Canvas rotation for a field heading. Heading 0 faces +x, which is towards
+  /// the left of the field image, and positive headings are counterclockwise.
+  static double headingToCanvasRadians(num headingRadians) =>
+      pi - headingRadians.toDouble();
+
   static void paintRobotModules(List<Pose2d> modulePoses, FieldImage fieldImage,
       double scale, Canvas canvas, Color color) {
     paintRobotModulesPixels([
@@ -39,7 +44,7 @@ class PathPainterUtil {
 
       canvas.save();
       canvas.translate(pos.dx, pos.dy);
-      canvas.rotate(-moduleRotationsRadians[i]);
+      canvas.rotate(headingToCanvasRadians(moduleRotationsRadians[i]));
       canvas.translate(-pos.dx, -pos.dy);
       canvas.drawRRect(
           RRect.fromRectAndRadius(
@@ -72,7 +77,7 @@ class PathPainterUtil {
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
-    canvas.rotate(-pose.rotation.radians.toDouble());
+    canvas.rotate(headingToCanvasRadians(pose.rotation.radians));
 
     double pixelsPerMeter =
         PathPainterUtil.metersToPixels(1.0, scale, fieldImage);
@@ -177,7 +182,7 @@ class PathPainterUtil {
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
-    canvas.rotate(-rotationRadians);
+    canvas.rotate(headingToCanvasRadians(rotationRadians));
     canvas.translate(bumperOffsetPixels.dx, bumperOffsetPixels.dy);
     canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -243,13 +248,27 @@ class PathPainterUtil {
 
   static Offset pointToPixelOffset(
       Translation2d point, double scale, FieldImage fieldImage) {
+    final ppm = fieldImage.pixelsPerMeter.toDouble();
+    final fieldWidthMeters =
+        (fieldImage.defaultSize.width / ppm) - (2 * fieldImage.marginMeters);
+    final fieldHeightMeters =
+        (fieldImage.defaultSize.height / ppm) - (2 * fieldImage.marginMeters);
+
+    final centerX = fieldWidthMeters / 2.0;
+    final centerY = fieldHeightMeters / 2.0;
+
+    // WPILib 2027 field coordinates: origin at the center of the field, +x
+    // towards the blue alliance wall (left of the image) and +y to the left
+    // when facing +x (down the image).
+    final metersFromLeftEdge =
+        fieldImage.marginMeters + centerX - point.x.toDouble();
+    final metersFromTopEdge =
+        fieldImage.marginMeters + centerY + point.y.toDouble();
+
     return Offset(
-            (point.x + fieldImage.marginMeters) *
-                fieldImage.pixelsPerMeter.toDouble(),
-            fieldImage.defaultSize.height -
-                ((point.y + fieldImage.marginMeters) *
-                    fieldImage.pixelsPerMeter))
-        .scale(scale, scale);
+      metersFromLeftEdge * ppm * scale,
+      metersFromTopEdge * ppm * scale,
+    );
   }
 
   static double metersToPixels(
@@ -260,10 +279,23 @@ class PathPainterUtil {
   static Translation2d pixelOffsetToPoint(
       Offset pixelOffset, double scale, FieldImage fieldImage) {
     final ppm = fieldImage.pixelsPerMeter.toDouble();
-    final x = (pixelOffset.dx / scale) / ppm - fieldImage.marginMeters;
-    final y = ((fieldImage.defaultSize.height - (pixelOffset.dy / scale)) /
-            ppm) -
-        fieldImage.marginMeters;
+    final fieldWidthMeters =
+        (fieldImage.defaultSize.width / ppm) - (2 * fieldImage.marginMeters);
+    final fieldHeightMeters =
+        (fieldImage.defaultSize.height / ppm) - (2 * fieldImage.marginMeters);
+
+    final centerX = fieldWidthMeters / 2.0;
+    final centerY = fieldHeightMeters / 2.0;
+
+    final unscaledOffset = pixelOffset / scale;
+    final metersFromLeftEdge =
+        (unscaledOffset.dx / ppm) - fieldImage.marginMeters;
+    final metersFromTopEdge =
+        (unscaledOffset.dy / ppm) - fieldImage.marginMeters;
+
+    final x = centerX - metersFromLeftEdge;
+    final y = metersFromTopEdge - centerY;
+
     return Translation2d(x, y);
   }
 

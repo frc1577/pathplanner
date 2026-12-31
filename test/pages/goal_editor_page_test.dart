@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/pages/goal_editor_page.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
+import 'package:pathplanner/widgets/editor/path_painter.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:undo/undo.dart';
@@ -125,5 +128,38 @@ void main() {
     await tester.pump();
     expect(goal.transparent, isTrue);
     expect(find.text('No After Goal Command'), findsOneWidget);
+  });
+
+  testWidgets('arrow keys move the waypoint the way they point',
+      (tester) async {
+    final goal = Goal(
+        name: 'G', waypoints: [Waypoint(anchor: const Translation2d(1, 1))]);
+    await pumpEditor(tester, goal);
+
+    final field = FieldImage.defaultField;
+    final fieldBox = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is PathPainter);
+    Offset pixel() => PathPainterUtil.pointToPixelOffset(
+        goal.waypoints.single.anchor,
+        tester.getSize(fieldBox).width / field.defaultSize.width,
+        field);
+
+    await tester.tapAt(tester.getTopLeft(fieldBox) + pixel());
+    await tester.pumpAndSettle();
+
+    for (final (key, direction) in [
+      (LogicalKeyboardKey.arrowLeft, const Offset(-1, 0)),
+      (LogicalKeyboardKey.arrowRight, const Offset(1, 0)),
+      (LogicalKeyboardKey.arrowUp, const Offset(0, -1)),
+      (LogicalKeyboardKey.arrowDown, const Offset(0, 1)),
+    ]) {
+      final before = pixel();
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      final moved = pixel() - before;
+      expect(moved.distance, greaterThan(0), reason: key.debugName);
+      expect((moved / moved.distance - direction).distance, lessThan(1e-3),
+          reason: key.debugName);
+    }
   });
 }

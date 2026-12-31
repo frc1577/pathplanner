@@ -12,6 +12,7 @@ import 'package:pathplanner/pages/nav_grid_page.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
 import 'package:pathplanner/pages/telemetry_page.dart';
 import 'package:pathplanner/pages/welcome_page.dart';
+import 'package:pathplanner/services/deploy_folders.dart';
 import 'package:pathplanner/services/global_waypoints_service.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 import 'package:pathplanner/services/log.dart';
@@ -54,7 +55,8 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Directory? _projectDir;
-  late Directory _pathplannerDir;
+  late Directory _spathDir;
+  late Directory _navGridDir;
   late Directory _choreoDir;
   final SecureBookmarks? _bookmarks =
       io.Platform.isMacOS ? SecureBookmarks() : null;
@@ -198,7 +200,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         await DefaultAssetBundle.of(this.context)
                             .loadString('resources/default_navgrid.json');
                     fs
-                        .file(join(_pathplannerDir.path, 'navgrid.json'))
+                        .file(join(_navGridDir.path, 'navgrid.json'))
                         .writeAsString(fileContent);
                   },
                   child: const Text('Yes (Recommended)'),
@@ -471,7 +473,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   key: ValueKey(_projectDir!.path.hashCode),
                   prefs: widget.prefs,
                   fieldImage: _fieldImage ?? FieldImage.defaultField,
-                  pathplannerDirectory: _pathplannerDir,
+                  pathplannerDirectory: _spathDir,
                   choreoDirectory: _choreoDir,
                   fs: fs,
                   undoStack: widget.undoStack,
@@ -490,7 +492,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   prefs: widget.prefs,
                 ),
                 NavGridPage(
-                  deployDirectory: _pathplannerDir,
+                  deployDirectory: _navGridDir,
                   fs: fs,
                   fieldImage: _fieldImage ?? FieldImage.defaultField,
                 ),
@@ -558,7 +560,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   Future<void> _loadProjectSettingsFromFile(Directory projectDir) async {
-    File settingsFile = fs.file(join(_pathplannerDir.path, _settingsDir));
+    File settingsFile = fs.file(join(_spathDir.path, _settingsDir));
 
     var json = <String, dynamic>{};
 
@@ -644,7 +646,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   void _saveProjectSettingsToFile(Directory projectDir) {
-    File settingsFile = fs.file(join(_pathplannerDir.path, _settingsDir));
+    File settingsFile = fs.file(join(_spathDir.path, _settingsDir));
 
     if (!settingsFile.existsSync()) {
       settingsFile.createSync(recursive: true);
@@ -768,36 +770,40 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     // Check if WPILib project
     setState(() {
       if (fs.file(join(projectDir, 'build.gradle')).existsSync()) {
-        _pathplannerDir = fs.directory(
-            join(projectDir, 'src', 'main', 'deploy', 'pathplanner'));
+        _spathDir = fs.directory(
+            join(projectDir, 'src', 'main', 'deploy', spathFolderName));
+        _navGridDir = fs.directory(
+            join(projectDir, 'src', 'main', 'deploy', navGridFolderName));
         _choreoDir =
             fs.directory(join(projectDir, 'src', 'main', 'deploy', 'choreo'));
       } else {
-        _pathplannerDir =
-            fs.directory(join(projectDir, 'deploy', 'pathplanner'));
+        _spathDir = fs.directory(join(projectDir, 'deploy', spathFolderName));
+        _navGridDir =
+            fs.directory(join(projectDir, 'deploy', navGridFolderName));
         _choreoDir = fs.directory(join(projectDir, 'deploy', 'choreo'));
       }
     });
 
-    await _pathplannerDir.create(recursive: true);
+    await _spathDir.create(recursive: true);
+    await _navGridDir.create(recursive: true);
     GoalPickerSyncService.setProjectDeployDirectory(
-      io.Directory(_pathplannerDir.path),
+      io.Directory(_spathDir.path),
     );
     await GoalPickerSyncService.loadProjectAssets();
     GlobalWaypointsService.setProjectDeployDirectory(
-      io.Directory(_pathplannerDir.path),
+      io.Directory(_spathDir.path),
     );
     await GlobalWaypointsService.loadProjectAssets();
 
     // Assure that a navgrid file is present
-    File navgridFile = fs.file(join(_pathplannerDir.path, 'navgrid.json'));
+    File navgridFile = fs.file(join(_navGridDir.path, 'navgrid.json'));
     navgridFile.exists().then((value) async {
       if (!value && mounted) {
         // Load default grid
         String fileContent = await DefaultAssetBundle.of(this.context)
             .loadString('resources/default_navgrid.json');
         fs
-            .file(join(_pathplannerDir.path, 'navgrid.json'))
+            .file(join(_navGridDir.path, 'navgrid.json'))
             .writeAsString(fileContent);
       }
     });

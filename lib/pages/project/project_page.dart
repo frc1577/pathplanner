@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:math' show pi;
 
 import 'package:file/file.dart';
 import 'package:file/local.dart';
@@ -349,7 +350,7 @@ class _ProjectPageState extends State<ProjectPage> {
           goal: Goal(
             name: 'Example Goal',
             waypoints: [
-              Waypoint(anchor: const Translation2d(4.0, 6.0)),
+              Waypoint(anchor: const Translation2d(0, 0)),
             ],
           ),
         );
@@ -361,7 +362,7 @@ class _ProjectPageState extends State<ProjectPage> {
         final defaultPicker = _GoalPickerEntry(
           name: 'Example GoalPicker',
           picker: GoalPicker(
-            startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
+            startPose: const Pose2d(Translation2d(6.27, -2.97), Rotation2d(pi)),
             goals: [
               _goals.first.goal.clone(),
             ],
@@ -760,7 +761,7 @@ class _ProjectPageState extends State<ProjectPage> {
       goal: Goal(
         name: name,
         waypoints: [
-          Waypoint(anchor: const Translation2d(4.0, 6.0)),
+          Waypoint(anchor: const Translation2d(0, 0)),
         ],
       ),
       folder: _goalFolder,
@@ -1082,7 +1083,7 @@ class _ProjectPageState extends State<ProjectPage> {
       name: name,
       folder: _goalPickerFolder,
       picker: GoalPicker(
-        startPose: const Pose2d(Translation2d(2.0, 7.0), Rotation2d()),
+        startPose: const Pose2d(Translation2d(6.27, -2.97), Rotation2d(pi)),
         goals: [],
       ),
     );
