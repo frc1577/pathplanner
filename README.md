@@ -13,7 +13,7 @@ The installer isn't code-signed, so Windows may say *"Windows protected your PC"
 ## Getting started
 
 1. Click **Open Project** and select your robot code project folder.
-2. SPath reads and writes its files in the project's `deploy/pathplanner` folder (`src/main/deploy/pathplanner` for Java/C++ projects), so they get deployed to the robot along with your code.
+2. SPath reads and writes its files in the project's `deploy/SPath` folder (`src/main/deploy/SPath` for Java/C++ projects), so they get deployed to the robot along with your code. The navigation grid stays in `deploy/pathplanner/navgrid.json`, because PathPlannerLib loads it from there.
 3. Create goals and GoalPickers from the project page, and open them to edit on the field.
 
 ## Concepts
