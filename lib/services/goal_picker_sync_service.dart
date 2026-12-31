@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/goal_picker.dart';
+import 'package:pathplanner/services/deploy_folders.dart';
 import 'package:pathplanner/services/global_waypoints_service.dart';
 
 class GoalRenameResult {
@@ -39,7 +40,7 @@ class GoalPickerSyncService {
     previewRevision.value++;
   }
 
-  static Directory? _resolveDeployPathplannerDir(Directory? candidate) {
+  static Directory? _resolveDeploySPathDir(Directory? candidate) {
     if (candidate == null) return null;
     final sep = Platform.pathSeparator;
     final normalized =
@@ -48,7 +49,7 @@ class GoalPickerSyncService {
 
     for (int i = 0; i < parts.length - 1; i++) {
       if (parts[i].toLowerCase() == 'deploy' &&
-          parts[i + 1].toLowerCase() == 'pathplanner') {
+          parts[i + 1].toLowerCase() == spathFolderName.toLowerCase()) {
         final hasDriveOrRoot = normalized.startsWith(sep) ||
             RegExp(r'^[A-Za-z]:').hasMatch(normalized);
         final prefix = hasDriveOrRoot &&
@@ -65,18 +66,18 @@ class GoalPickerSyncService {
       return candidate.parent;
     }
 
-    final frcDeployPathplanner = Directory(
-      '${candidate.path}${sep}src${sep}main${sep}deploy${sep}pathplanner',
+    final frcDeploySPath = Directory(
+      '${candidate.path}${sep}src${sep}main${sep}deploy${sep}$spathFolderName',
     );
-    if (frcDeployPathplanner.existsSync()) {
-      return frcDeployPathplanner;
+    if (frcDeploySPath.existsSync()) {
+      return frcDeploySPath;
     }
 
-    final directDeployPathplanner = Directory(
-      '${candidate.path}${sep}deploy${sep}pathplanner',
+    final directDeploySPath = Directory(
+      '${candidate.path}${sep}deploy${sep}$spathFolderName',
     );
-    if (directDeployPathplanner.existsSync()) {
-      return directDeployPathplanner;
+    if (directDeploySPath.existsSync()) {
+      return directDeploySPath;
     }
 
     return candidate;
@@ -91,14 +92,14 @@ class GoalPickerSyncService {
     _notifyPreviewUpdated();
   }
 
-  /// Sets the project or `deploy/pathplanner` directory used to locate
+  /// Sets the project or `deploy/SPath` directory used to locate
   /// `goals` and `goalPickers` on disk.
   static void setProjectDeployDirectory(Directory? deployDir) {
     _pickersByKey.clear();
     _pickerFilesByKey.clear();
     _goalFilesByName.clear();
     _canonicalGoalsByName.clear();
-    _projectDeployDir = _resolveDeployPathplannerDir(deployDir);
+    _projectDeployDir = _resolveDeploySPathDir(deployDir);
     _notifyPreviewUpdated();
   }
 
@@ -201,7 +202,7 @@ class GoalPickerSyncService {
     final key = goalName.trim();
     if (key.isEmpty) return;
 
-    _projectDeployDir ??= _resolveDeployPathplannerDir(file.parent.parent);
+    _projectDeployDir ??= _resolveDeploySPathDir(file.parent.parent);
     _goalFilesByName[key] = file;
 
     if (goal != null) {
@@ -234,7 +235,7 @@ class GoalPickerSyncService {
     File? file,
   }) {
     if (file != null) {
-      _projectDeployDir ??= _resolveDeployPathplannerDir(file.parent.parent);
+      _projectDeployDir ??= _resolveDeploySPathDir(file.parent.parent);
       _pickerFilesByKey[key] = file;
     }
     _pickersByKey[key] = picker;

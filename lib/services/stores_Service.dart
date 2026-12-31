@@ -5,6 +5,7 @@ import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:pathplanner/services/deploy_folders.dart';
 import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -244,10 +245,10 @@ class StoresService {
     }
 
     final isWpilLb = fs.file(p.join(projectDir, 'build.gradle')).existsSync();
-    final pathplannerDir = isWpilLb
-        ? p.join(projectDir, 'src', 'main', 'deploy', 'pathplanner')
-        : p.join(projectDir, 'deploy', 'pathplanner');
-    final settingsFile = fs.file(p.join(pathplannerDir, 'settings.json'));
+    final spathDir = isWpilLb
+        ? p.join(projectDir, 'src', 'main', 'deploy', spathFolderName)
+        : p.join(projectDir, 'deploy', spathFolderName);
+    final settingsFile = fs.file(p.join(spathDir, 'settings.json'));
 
     if (!await settingsFile.exists()) {
       return false;

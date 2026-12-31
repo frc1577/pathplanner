@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:pathplanner/path/goal.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/services/deploy_folders.dart';
 import 'package:pathplanner/services/goal_picker_sync_service.dart';
 
 class GlobalWaypointEntry {
@@ -218,7 +219,7 @@ class GlobalWaypointsService {
     _notifyUpdated();
   }
 
-  static Directory? _resolveDeployPathplannerDir(Directory? candidate) {
+  static Directory? _resolveDeploySPathDir(Directory? candidate) {
     if (candidate == null) return null;
     final sep = Platform.pathSeparator;
     final normalized =
@@ -227,7 +228,7 @@ class GlobalWaypointsService {
 
     for (int i = 0; i < parts.length - 1; i++) {
       if (parts[i].toLowerCase() == 'deploy' &&
-          parts[i + 1].toLowerCase() == 'pathplanner') {
+          parts[i + 1].toLowerCase() == spathFolderName.toLowerCase()) {
         final hasDriveOrRoot = normalized.startsWith(sep) ||
             RegExp(r'^[A-Za-z]:').hasMatch(normalized);
         final prefix = hasDriveOrRoot &&
@@ -244,18 +245,18 @@ class GlobalWaypointsService {
       return candidate.parent;
     }
 
-    final directDeployPathplanner = Directory(
-      '${candidate.path}${sep}deploy${sep}pathplanner',
+    final directDeploySPath = Directory(
+      '${candidate.path}${sep}deploy${sep}$spathFolderName',
     );
-    if (directDeployPathplanner.existsSync()) {
-      return directDeployPathplanner;
+    if (directDeploySPath.existsSync()) {
+      return directDeploySPath;
     }
 
-    final frcDeployPathplanner = Directory(
-      '${candidate.path}${sep}src${sep}main${sep}deploy${sep}pathplanner',
+    final frcDeploySPath = Directory(
+      '${candidate.path}${sep}src${sep}main${sep}deploy${sep}$spathFolderName',
     );
-    if (frcDeployPathplanner.existsSync()) {
-      return frcDeployPathplanner;
+    if (frcDeploySPath.existsSync()) {
+      return frcDeploySPath;
     }
 
     return candidate;
@@ -268,7 +269,7 @@ class GlobalWaypointsService {
     for (final goal in GoalPickerSyncService.canonicalGoals) {
       final path = GoalPickerSyncService.getGoalFilePath(goal.name);
       if (path != null && path.isNotEmpty) {
-        final resolved = _resolveDeployPathplannerDir(File(path).parent.parent);
+        final resolved = _resolveDeploySPathDir(File(path).parent.parent);
         if (resolved != null) {
           _projectDeployDir = resolved;
           return resolved;
@@ -286,7 +287,7 @@ class GlobalWaypointsService {
 
   static void setProjectDeployDirectory(Directory? deployDir) {
     _entriesByNameLower.clear();
-    _projectDeployDir = _resolveDeployPathplannerDir(deployDir);
+    _projectDeployDir = _resolveDeploySPathDir(deployDir);
     _notifyUpdated();
   }
 
